@@ -16,9 +16,9 @@ the decisions are in `docs/adr/ADR-091-*.md` to `ADR-094-*.md`. The brief itself
 3. ~~Check the new screens in a browser.~~ Done 2026-12-14 at desktop
    width against development (see the session log). Phone width and saving
    the Admin settings form are still unchecked.
-4. ~~Review and commit.~~ Done 2026-12-16: commit `632cea8` on
-   `design-refresh` holds all of it (ADR-083 to ADR-109). Committed locally,
-   **not pushed**.
+4. ~~Review and commit.~~ Done 2026-12-16: commit `04c73e5` on
+   `design-refresh` holds all of it (ADR-083 to ADR-109). Pushed to `origin`
+   2026-12-16, without the brief PDF (see the last session entry).
 5. **V3-0 to V3-7 are built.** The only build task left is **V3-2 task 8**
    (AI before/after images, optional). The V3-7 exit gate is **not met**:
    see item 7.
@@ -532,8 +532,8 @@ time. Every spec and browser project has now run at least once.
 
 ## Session 2026-12-16 (later): committed; three older browser tests updated
 
-- **Committed** everything as `632cea8` on `design-refresh` (local only, not
-  pushed). Before it: typecheck clean, lint clean (the 2 old warnings), unit
+- **Committed** everything as `04c73e5` on `design-refresh` (pushed later the same
+  day). Before it: typecheck clean, lint clean (the 2 old warnings), unit
   suite 146 files / 2,098 tests pass, no secrets found. The real-database
   tests were not re-run (Docker Desktop was not running).
 - **Tests updated to match the app** (run on a local dev server, port 3100):
@@ -553,3 +553,17 @@ time. Every spec and browser project has now run at least once.
 - **Not touched:** the `visual` screenshots (re-record them where CI runs),
   the two 404-versus-200 checks (needs a decision), `admin-moderation`,
   `v36`, `marketplace-search`, the `journeys` Investor step.
+
+## Session 2026-12-16 (last): pushed, without the brief PDF
+
+- `origin` (the developer's fork) is a **public** GitHub repository, and a
+  fork of a public repository cannot be made private. So the brief,
+  `docs/business/PropLink_UK_Developer_Brief_v3.0.pdf`, was taken out of the
+  two unpushed commits and added to `.gitignore`. It stays on the
+  developer's machine; a fresh clone does not have it. The commits are now
+  `04c73e5` (the work) and `ae6f273` (the test fixes).
+- Three earlier client PDFs in `docs/business/` were already public on this
+  branch before today. Whether they should stay is the owner's decision;
+  removing them from history needs a forced push.
+- CI runs only on pushes to `main` and on pull requests, so this push
+  started no CI run. Open a pull request to get one.
