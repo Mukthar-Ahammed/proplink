@@ -2,13 +2,25 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { InvestorSectionTitle } from "@/components/investor/InvestorUi";
+import { ActionButton } from "@/components/projects/ActionButton";
 import { Panel } from "@/components/portal/Detail";
 import { Badge } from "@/components/ui/badge";
 import { Role } from "@/generated/prisma/enums";
 import { requirePageRole } from "@/lib/authz";
 import { getAgentReport } from "@/services/landlord/propertyReports";
+import {
+  agentIllustrations,
+  BRIEF_MAX,
+  ILLUSTRATIVE_LABEL,
+  illustrationsAvailable,
+  MAX_ILLUSTRATIONS,
+} from "@/services/landlord/reportIllustrations";
 
-import { reportFileAction } from "../actions";
+import {
+  createIllustrationAction,
+  removeIllustrationAction,
+  reportFileAction,
+} from "../actions";
 import { ReportEditor, ReportFileUploader, type ReportDefaults } from "./ReportEditor";
 
 export const dynamic = "force-dynamic";
@@ -38,14 +50,12 @@ export default async function AgentReportPage({
 }) {
   const session = await requirePageRole(Role.AGENT);
   const { listingId } = await params;
-  const result = await getAgentReport(
-    {
-      profileId: session.user.authUserId,
-      legacyUserId: session.user.id,
-      role: session.user.role,
-    },
-    listingId,
-  );
+  const agent = {
+    profileId: session.user.authUserId,
+    legacyUserId: session.user.id,
+    role: session.user.role,
+  };
+  const result = await getAgentReport(agent, listingId);
   if (!result.ok) notFound();
   const { listing, report, missing, askingPriceGBP } = result.data;
   const comparables = (purpose: "VALUATION" | "FORECAST") =>
@@ -102,6 +112,9 @@ export default async function AgentReportPage({
   };
   const version = report?.version ?? 0;
   const files = report?.files ?? [];
+  const photos = files.filter((file) => file.kind === "PHOTO");
+  const illustrations = report ? await agentIllustrations(agent, report.id) : [];
+  const canIllustrate = illustrationsAvailable();
 
   return (
     <section className="space-y-6">
@@ -214,6 +227,98 @@ export default async function AgentReportPage({
                 </li>
               ))}
             </ul>
+          )}
+        </div>
+      </Panel>
+
+      <Panel
+        title="Before and after pictures (optional)"
+        description="Show the plan: pick one of your photos and describe the works in a few words. AI draws how it could look afterwards. Each picture is stamped “ILLUSTRATIVE ONLY - AI-GENERATED” and goes to the landlord, and later to investors, with the next version you submit."
+        testId="report-illustrations-editor"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted">{ILLUSTRATIVE_LABEL}</p>
+          {illustrations.length > 0 && (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {illustrations.map((pair, index) => (
+                <li
+                  key={pair.id}
+                  className="space-y-2 rounded-2xl border border-line bg-white p-3"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    {pair.beforeUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element -- signed private URL
+                      <img
+                        src={pair.beforeUrl}
+                        alt={`Before ${index + 1}`}
+                        className="aspect-[4/3] w-full rounded-xl object-cover"
+                      />
+                    )}
+                    {pair.afterUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element -- signed private URL
+                      <img
+                        src={pair.afterUrl}
+                        alt={`After ${index + 1}: illustrative AI picture`}
+                        className="aspect-[4/3] w-full rounded-xl object-cover"
+                      />
+                    )}
+                  </div>
+                  <p className="text-xs text-muted">
+                    <Badge tone="warning">Illustrative</Badge>{" "}
+                    {pair.brief ?? "No description"}
+                  </p>
+                  <form action={removeIllustrationAction}>
+                    <input type="hidden" name="listingId" value={listing.id} />
+                    <input type="hidden" name="illustrationId" value={pair.id} />
+                    <button className="text-xs font-semibold text-danger">Remove</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!canIllustrate ? (
+            <p className="text-sm text-muted">
+              Illustrative pictures are not available yet.
+            </p>
+          ) : photos.length === 0 ? (
+            <p className="text-sm text-muted">Add a photo first.</p>
+          ) : illustrations.length >= MAX_ILLUSTRATIONS ? (
+            <p className="text-sm text-muted">
+              You have {MAX_ILLUSTRATIONS} pictures, the most a report can hold. Remove
+              one to make another.
+            </p>
+          ) : (
+            <ActionButton
+              action={createIllustrationAction}
+              hidden={{ listingId: listing.id }}
+              label="Make an illustrative picture"
+              pendingLabel="Drawing…"
+              tone="secondary"
+            >
+              <label className="block text-sm font-medium text-primary">
+                Photo
+                <select
+                  name="beforeFileId"
+                  required
+                  className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-body"
+                >
+                  {photos.map((photo, index) => (
+                    <option key={photo.fileId} value={photo.fileId}>
+                      {photo.label ?? `Photo ${index + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-primary">
+                The works, in a few words (no address)
+                <input
+                  name="brief"
+                  maxLength={BRIEF_MAX}
+                  placeholder="e.g. new kitchen, painted walls, oak floor"
+                  className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-body"
+                />
+              </label>
+            </ActionButton>
           )}
         </div>
       </Panel>

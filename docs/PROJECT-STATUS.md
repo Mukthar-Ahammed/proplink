@@ -18,11 +18,16 @@ step) and `phase-1-roles-access` (Phase 1 in progress, ADR-020).
   drafts updated; browser journey on desktop and phone with axe.
 - **Database:** 95 migrations, applied to development only. Not applied to
   staging or production.
-- **Open:** OD-51 to OD-66; owner tasks H9.1 to H9.5 in `HUMAN_TASKS.md`.
+- **Open:** OD-51 to OD-67; owner tasks H9.1 to H9.5 in `HUMAN_TASKS.md`.
 - **2026-12-16 (ADR-110):** the agent round's "scores are ready" and "you
   are shortlisted" emails, and `/admin/agent-rounds` to review a round's
   top-ranked agent with a reason.
-- **Not built:** V3-2 task 8 (AI before/after images); live call provider;
+- **2026-12-16 (ADR-111):** V3-2 task 8, optional before/after pictures on
+  the Agent's report, watermarked "illustrative" in the pixels, from the
+  daily AI budget; mock provider only until a picture provider is chosen
+  (OD-67). Migration `20261221000000_report_illustrations` applied to
+  development.
+- **Not built:** a live picture provider (OD-67); live call provider;
   live web-push sender; lawyer's wording for templates and terms.
 
 ## 2026-11-26 client change 1, Phase A (ADR-083, branch `design-refresh`)

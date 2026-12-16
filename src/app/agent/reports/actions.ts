@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { ReportConditionArea, Role } from "@/generated/prisma/enums";
+import type { ProjectFormState } from "@/components/projects/ProjectTermsForm";
 import { requireRole } from "@/lib/authz";
 import type { AgentActor } from "@/services/landlord/marketplace";
 import {
@@ -14,6 +15,10 @@ import {
   updateReportFile,
   writeReportDescription,
 } from "@/services/landlord/propertyReports";
+import {
+  createIllustration,
+  removeIllustration,
+} from "@/services/landlord/reportIllustrations";
 
 export type ReportState =
   | { kind: "idle" }
@@ -136,5 +141,35 @@ export async function reportFileAction(formData: FormData): Promise<void> {
     text(formData, "intent"),
     text(formData, "label"),
   );
+  refresh(listingId);
+}
+
+/** ADR-111: an illustrative "after" picture of one report photo. */
+export async function createIllustrationAction(
+  _previous: ProjectFormState,
+  formData: FormData,
+): Promise<ProjectFormState> {
+  const agent = await agentActor();
+  if (!agent) return { kind: "error", message: "Sign in as an Agent" };
+  const listingId = text(formData, "listingId");
+  const result = await createIllustration(
+    agent,
+    listingId,
+    text(formData, "beforeFileId"),
+    text(formData, "brief"),
+  );
+  if (!result.ok) return { kind: "error", message: result.error };
+  refresh(listingId);
+  return {
+    kind: "done",
+    message: "Picture made. It goes to the landlord with the next version you submit.",
+  };
+}
+
+export async function removeIllustrationAction(formData: FormData): Promise<void> {
+  const agent = await agentActor();
+  if (!agent) return;
+  const listingId = text(formData, "listingId");
+  await removeIllustration(agent, listingId, text(formData, "illustrationId"));
   refresh(listingId);
 }

@@ -19,8 +19,9 @@ the decisions are in `docs/adr/ADR-091-*.md` to `ADR-094-*.md`. The brief itself
 4. ~~Review and commit.~~ Done 2026-12-16: commit `04c73e5` on
    `design-refresh` holds all of it (ADR-083 to ADR-109). Pushed to `origin`
    2026-12-16, without the brief PDF (see the last session entry).
-5. **V3-0 to V3-7 are built.** The only build task left is **V3-2 task 8**
-   (AI before/after images, optional). The V3-7 exit gate is **not met**:
+5. **V3-0 to V3-7 are built, V3-2 task 8 included** (2026-12-16,
+   ADR-111; its live picture provider waits on OD-67). The V3-7 exit gate
+   is **not met**:
    see item 7.
 6. **Owner decisions that unblock V3-6 in production:** the call provider
    (OD-62), agreement template wording (OD-63), and VAPID keys for web push
@@ -83,7 +84,8 @@ Not checked:
 
 ## Not started
 
-- **V3-2 task 8:** AI before/after images (optional for the agent).
+- ~~V3-2 task 8~~: built 2026-12-16 (ADR-111), mock picture provider only
+  until the owner chooses one (OD-67).
 - ~~V3-2 small gaps~~: built 2026-12-16 (ADR-110): the "scores are ready"
   and "you are shortlisted" emails, and `/admin/agent-rounds`.
 - **V3-7:** built; exit gate waits on the owner (Start here, item 7).
@@ -598,3 +600,26 @@ time. Every spec and browser project has now run at least once.
 - Not checked in a browser: the Landlord's "pick after review" badge (no
   dev round has an override), the emails themselves (mock mailer).
 - Left in V3-2: task 8 (AI before/after images, optional).
+
+## Session 2026-12-16 (evening): V3-2 task 8 built (ADR-111)
+
+- Optional "Before and after pictures" section on the Agent's report
+  editor: pick a report photo, describe the works (no address), get an
+  "after" picture. Watermarked in the pixels ("ILLUSTRATIVE" tiled, and a
+  band "ILLUSTRATIVE ONLY - AI-GENERATED") by `src/lib/png.ts`, a
+  dependency-free PNG reader and writer. Labelled again on the Landlord's
+  and investors' report views. Up to 6 per report, 10 an hour, and each one
+  spends from the daily AI budget.
+- Goes into the next submitted version (`illustrations` in the snapshot).
+  An AI picture can't be added as a property photo or used as a "before".
+- Provider: `AiProvider.illustrateRenovation` is optional; only the mock
+  has it. In production the section says "not available yet" until the
+  owner picks a picture service (OD-67).
+- Migration `20261221000000_report_illustrations` (one table, with
+  rollback) applied to development.
+- Checks: typecheck and lint clean; full suite on Docker 204 files / 2,401
+  tests pass; new browser test `report-illustrations.spec.ts` passes
+  against development.
+- Not checked in a browser: the Landlord's and investors' "Before and
+  after" panel (covered by the database test); phone width.
+- **V3-2 has no build task left.**

@@ -1304,6 +1304,14 @@ flags), 20261219000000 (agreement drafts), 20261220000000 (push).
   `competition.shortlisted` events. `/admin/agent-rounds` (project oversight)
   lists rounds with their scored tables; `overrideAgentRound` changes the
   top-ranked agent once, through `overrideRun`.
+- **Illustrative before/after pictures (ADR-111):** `src/services/landlord/reportIllustrations.ts`
+  asks the AI service's optional `illustrateRenovation` for an "after" picture of
+  one report photo, spends from the daily AI budget, stamps it with
+  `watermarkIllustrative` (`src/lib/png.ts`, a dependency-free PNG reader and
+  writer) and stores it through the upload pipeline. Table
+  `agent_report_illustrations`; pairs go into the report snapshot's
+  `illustrations` and show in `PropertyReportView`. Only the mock draws pictures
+  until a provider is chosen (OD-67).
 
 ## Platform fee (ADR-098)
 

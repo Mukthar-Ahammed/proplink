@@ -1751,17 +1751,37 @@ model AgentPropertyReport {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  listing     LandlordListing              @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  agent       Profile                      @relation("AgentPropertyReportAgent", fields: [agentId], references: [id], onDelete: Restrict)
-  conditions  AgentReportCondition[]
-  files       AgentReportFile[]
-  versions    AgentPropertyReportVersion[]
-  budget      AgentReportBudgetItem[]
-  comparables AgentReportComparable[]
+  listing       LandlordListing              @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  agent         Profile                      @relation("AgentPropertyReportAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  conditions    AgentReportCondition[]
+  files         AgentReportFile[]
+  versions      AgentPropertyReportVersion[]
+  budget        AgentReportBudgetItem[]
+  comparables   AgentReportComparable[]
+  illustrations AgentReportIllustration[]
 
   @@unique([listingId, agentId])
   @@index([agentId])
   @@map("agent_property_reports")
+}
+
+/// ADR-111: an AI "after" picture of one of the report's photos, watermarked
+/// "illustrative" in its pixels. Both files are uploaded_files rows owned by
+/// the Agent (foreign keys in the migration). Goes into the next submitted version.
+model AgentReportIllustration {
+  id           String   @id @db.Uuid
+  reportId     String   @db.Uuid
+  beforeFileId String   @db.Uuid
+  afterFileId  String   @unique @db.Uuid
+  brief        String?
+  provider     String
+  model        String
+  createdAt    DateTime @default(now())
+
+  report AgentPropertyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("agent_report_illustrations")
 }
 
 model AgentReportCondition {

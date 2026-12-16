@@ -34,6 +34,8 @@ vi.mock("@/lib/db", () => {
       updateMany: vi.fn(),
     },
     agentPropertyReportVersion: { create: vi.fn() },
+    // ADR-111: illustrative pictures.
+    agentReportIllustration: { findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn() },
     $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation(async (arg: unknown) =>
@@ -166,6 +168,8 @@ beforeEach(() => {
   mockDb.landlordListing.findFirst.mockResolvedValue(LISTING_ROW as never);
   mockDb.agentReportBudgetItem.findMany.mockResolvedValue([] as never);
   mockDb.agentReportComparable.findMany.mockResolvedValue([] as never);
+  mockDb.agentReportIllustration.findMany.mockResolvedValue([] as never);
+  mockDb.agentReportIllustration.count.mockResolvedValue(0 as never);
   mockDb.agentPropertyReport.findUnique.mockResolvedValue({
     id: REPORT,
     description: null,

@@ -72,7 +72,7 @@ value backed by comparable sales, labelled as estimates.
 - Test fixtures (`mandateChain`) now insert an agreed price by default.
 - The plan's exit-gate wording "fires at the threshold" is corrected to
   "fires above the threshold, not at it".
-- AI before/after images (task 8) are not part of this decision.
+- AI before/after images (task 8) are not part of this decision; built later in ADR-111.
 
 ## Tests
 

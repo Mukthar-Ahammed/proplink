@@ -526,6 +526,7 @@ export default async function LandlordListingPage({
                       ? [{ url: file.url, label: file.label }]
                       : [],
                   ),
+                  illustrations: report.illustrations,
                 }}
               />
             ) : null,

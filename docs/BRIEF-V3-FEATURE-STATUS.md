@@ -19,23 +19,23 @@ Sections 3, 5, 6, 8, 10 and 11 have no status labels; their requirements are tre
 
 ## 1. Workflow (brief §4)
 
-| #   | Step                                                                           | Brief       | App |
-| --- | ------------------------------------------------------------------------------ | ----------- | --- |
-| 1   | Landlord (KYC) lists privately; drafts; AI writing help; Admin review          | Confirmed   | ✅  |
-| 2   | Agents compete 24–48 h; score out of 100; shortlist 3; Landlord chooses        | Interpreted | ✅  |
-| 3   | Agent visit, valuation with comparables; Landlord agrees the price             | Confirmed   | ✅  |
-| 4   | Gap over 10% alerts Admin; RICS valuation offered                              | Proposed    | ✅  |
-| 5   | Future vision: budget, finish date, forecast with comparables; versions locked | Confirmed   | ✅  |
-| 5a  | Optional AI before/after images, labelled illustrative                         | Confirmed   | ⬜  |
-| 6   | Only Lead Investors see the project first; details hidden until KYC            | Confirmed   | ✅  |
-| 7   | Sealed Lead proposals with proof of funds; automatic winner; 24 h to confirm   | Confirmed   | ✅  |
-| 8   | Solicitors bid a fixed fee; fee + reviews wins; rotation breaks ties           | Interpreted | ✅  |
-| 9   | Co-Investor offers (amount + profit share); AI ranks; fills target top-down    | Confirmed   | ✅  |
-| 10  | Agreements by e-signature (four pairs); funds in solicitor client account      | Confirmed   | ✅  |
-| 11  | Refurbishment: Lead in charge; solicitor tracks funds and approves changes     | Confirmed   | ✅  |
-| 12  | Agent sells; all offers and the sale logged; buyers register with email        | Confirmed   | 🟡  |
-| 13  | Settlement: costs, agent fee, 1% platform fee, Landlord's price, profit split  | Confirmed   | ✅  |
-| 14  | Everyone gives feedback; workspace closes read-only                            | Confirmed   | 🟡  |
+| #   | Step                                                                           | Brief       | App                                 |
+| --- | ------------------------------------------------------------------------------ | ----------- | ----------------------------------- |
+| 1   | Landlord (KYC) lists privately; drafts; AI writing help; Admin review          | Confirmed   | ✅                                  |
+| 2   | Agents compete 24–48 h; score out of 100; shortlist 3; Landlord chooses        | Interpreted | ✅                                  |
+| 3   | Agent visit, valuation with comparables; Landlord agrees the price             | Confirmed   | ✅                                  |
+| 4   | Gap over 10% alerts Admin; RICS valuation offered                              | Proposed    | ✅                                  |
+| 5   | Future vision: budget, finish date, forecast with comparables; versions locked | Confirmed   | ✅                                  |
+| 5a  | Optional AI before/after images, labelled illustrative                         | Confirmed   | ✅ (ADR-111; mock only until OD-67) |
+| 6   | Only Lead Investors see the project first; details hidden until KYC            | Confirmed   | ✅                                  |
+| 7   | Sealed Lead proposals with proof of funds; automatic winner; 24 h to confirm   | Confirmed   | ✅                                  |
+| 8   | Solicitors bid a fixed fee; fee + reviews wins; rotation breaks ties           | Interpreted | ✅                                  |
+| 9   | Co-Investor offers (amount + profit share); AI ranks; fills target top-down    | Confirmed   | ✅                                  |
+| 10  | Agreements by e-signature (four pairs); funds in solicitor client account      | Confirmed   | ✅                                  |
+| 11  | Refurbishment: Lead in charge; solicitor tracks funds and approves changes     | Confirmed   | ✅                                  |
+| 12  | Agent sells; all offers and the sale logged; buyers register with email        | Confirmed   | 🟡                                  |
+| 13  | Settlement: costs, agent fee, 1% platform fee, Landlord's price, profit split  | Confirmed   | ✅                                  |
+| 14  | Everyone gives feedback; workspace closes read-only                            | Confirmed   | 🟡                                  |
 
 ## 2. Solicitor (brief §2, §6)
 

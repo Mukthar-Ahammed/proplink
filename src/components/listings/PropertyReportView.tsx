@@ -51,7 +51,13 @@ export type PropertyReportViewData = {
     forecastSaleGBP: string | null;
     comparables: Comparable[];
   };
+  /** ADR-111: AI "after" pictures, watermarked in their pixels too. */
+  illustrations?: { beforeUrl: string; afterUrl: string; brief: string | null }[];
 };
+
+/** The same words as ILLUSTRATIVE_LABEL in the illustrations service. */
+const ILLUSTRATIVE_LABEL =
+  "Illustrative only: an AI-generated picture of how this could look after the works. It is not the property today and not a promise.";
 
 type Comparable = {
   description: string;
@@ -301,6 +307,47 @@ export function PropertyReportView({ report }: { report: PropertyReportViewData 
             )}
           </Panel>
         )}
+
+      {report.illustrations && report.illustrations.length > 0 && (
+        <Panel
+          title="Before and after (illustrative)"
+          description="Pictures the agent made with AI to show the plan."
+          testId="report-illustrations"
+        >
+          <p className="mb-4 rounded-2xl border border-warning/30 bg-warning/5 p-3 text-sm font-semibold text-body">
+            {ILLUSTRATIVE_LABEL}
+          </p>
+          <ul className="space-y-5">
+            {report.illustrations.map((pair, index) => (
+              <li key={pair.afterUrl} className="grid gap-3 sm:grid-cols-2">
+                <figure className="overflow-hidden rounded-2xl border border-line bg-surface">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- signed private URL */}
+                  <img
+                    src={pair.beforeUrl}
+                    alt={`Before ${index + 1}: the agent's photo`}
+                    className="aspect-[4/3] w-full object-cover"
+                  />
+                  <figcaption className="px-3 py-1.5 text-xs text-muted">
+                    Before: the agent&apos;s photo
+                  </figcaption>
+                </figure>
+                <figure className="overflow-hidden rounded-2xl border border-warning/40 bg-surface">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- signed private URL */}
+                  <img
+                    src={pair.afterUrl}
+                    alt={`After ${index + 1}: illustrative AI picture, not the property`}
+                    className="aspect-[4/3] w-full object-cover"
+                  />
+                  <figcaption className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs text-muted">
+                    <Badge tone="warning">Illustrative</Badge>
+                    {pair.brief ? `After: ${pair.brief}` : "After the planned works"}
+                  </figcaption>
+                </figure>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       {report.valuationComparables && report.valuationComparables.length > 0 && (
         <Panel

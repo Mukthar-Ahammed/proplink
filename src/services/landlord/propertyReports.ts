@@ -36,6 +36,12 @@ import {
   type AgentActor,
 } from "@/services/landlord/marketplace";
 import { checkValuationGap } from "@/services/landlord/priceAgreement";
+import {
+  illustrationsForSnapshot,
+  signIllustrations,
+  type SignedIllustration,
+  type SnapshotIllustration,
+} from "@/services/landlord/reportIllustrations";
 import { cleanVisitText } from "@/services/landlord/siteVisits";
 import {
   createDownloadLink,
@@ -129,7 +135,8 @@ async function writableListing(
   });
 }
 
-async function guard(agent: AgentActor, listingId: string) {
+/** Rate limit, verified Agent and report access; shared with reportIllustrations. */
+export async function guard(agent: AgentActor, listingId: string) {
   if (!(await withinLimit(agent.profileId)))
     return bad("Too many actions; wait a minute", 429);
   if (!(await isVerifiedAgent(agent))) return bad(UNVERIFIED_AGENT_MESSAGE, 403);
@@ -537,6 +544,10 @@ export async function attachReportFile(
   if (!file || file.ownerId !== agent.profileId || file.status !== "AVAILABLE") {
     return bad("Upload the file first", 404);
   }
+  // ADR-111: an AI picture is never filed as a photo of the property.
+  if ((await db.agentReportIllustration.count({ where: { afterFileId: fileId } })) > 0) {
+    return bad("An illustrative picture can't be added as a photo");
+  }
   if (kind.data === ReportFileKind.PHOTO && !file.previewable) {
     return bad("Photos must be JPEG, PNG or WebP images");
   }
@@ -595,7 +606,13 @@ export async function updateReportFile(
   const reportId = report.id;
 
   if (intent === "remove") {
-    await db.agentReportFile.delete({ where: { reportId_fileId: { reportId, fileId } } });
+    // ADR-111: its illustrative "after" pictures go with it.
+    await db.$transaction([
+      db.agentReportIllustration.deleteMany({
+        where: { reportId, beforeFileId: fileId },
+      }),
+      db.agentReportFile.delete({ where: { reportId_fileId: { reportId, fileId } } }),
+    ]);
     return { ok: true };
   }
   if (intent === "label") {
@@ -871,6 +888,8 @@ export type ReportSnapshot = {
     label: string | null;
     isCover: boolean;
   }[];
+  /** ADR-111; absent from versions submitted before it. Watermarked AI pictures. */
+  illustrations?: SnapshotIllustration[];
   visitedAt: string | null;
 };
 
@@ -889,7 +908,7 @@ export async function submitReport(
     },
   });
   if (!report) return bad("Write the report first", 409);
-  const [budget, comparables] = await Promise.all([
+  const [budget, comparables, illustrations] = await Promise.all([
     db.agentReportBudgetItem.findMany({
       where: { reportId: report.id },
       orderBy: { position: "asc" },
@@ -898,6 +917,7 @@ export async function submitReport(
       where: { reportId: report.id },
       orderBy: [{ purpose: "asc" }, { position: "asc" }],
     }),
+    illustrationsForSnapshot(report.id),
   ]);
   const missing = missingForReport(report, access.listing.propertyKind);
   if (missing.length > 0) return bad(`Still needed: ${missing.join(", ")}`);
@@ -910,6 +930,7 @@ export async function submitReport(
         ...report.conditions.map((c) => c.note),
         ...report.files.map((f) => f.label),
         ...budget.map((b) => b.label),
+        ...illustrations.map((i) => i.brief),
       ],
       access.listing,
     )
@@ -982,6 +1003,7 @@ export async function submitReport(
       label: f.label,
       isCover: f.isCover,
     })),
+    illustrations,
     visitedAt: visit?.confirmedSlot?.toISOString() ?? null,
   };
   const version = report.version + 1;
@@ -1091,6 +1113,10 @@ export async function listReportsForOwner(landlord: LandlordActor, listingId: st
         submittedAt: report.submittedAt,
         snapshot,
         files: snapshot ? await signedFiles(landlord.profileId, snapshot.files) : [],
+        illustrations: await signIllustrations(
+          landlord.profileId,
+          snapshot?.illustrations,
+        ),
       };
     }),
   );
@@ -1098,8 +1124,10 @@ export async function listReportsForOwner(landlord: LandlordActor, listingId: st
 
 export type InvestorReport = Omit<
   ReportSnapshot,
-  "valuation" | "files" | "price" | "valuationComparables"
+  "valuation" | "files" | "price" | "valuationComparables" | "illustrations"
 > & {
+  /** ADR-111: watermarked "illustrative" AI pictures beside their photo. */
+  illustrations: SignedIllustration[];
   agencyName: string;
   submittedAt: Date;
   version: number;
@@ -1137,6 +1165,7 @@ export async function investorReportView(
     price: _price,
     valuationComparables: _valuationComparables,
     files,
+    illustrations,
     ...rest
   } = snapshot;
   void _valuation;
@@ -1163,6 +1192,7 @@ export async function investorReportView(
     floorPlans: signedPlans.flatMap((f) => (f.url ? [f.url] : [])),
     documents: signedDocs.flatMap((f) => (f.url ? [{ url: f.url, label: f.label }] : [])),
     hiddenDocumentCount: options.kycApproved ? 0 : documents.length,
+    illustrations: await signIllustrations(viewerId, illustrations),
   };
 }
 
