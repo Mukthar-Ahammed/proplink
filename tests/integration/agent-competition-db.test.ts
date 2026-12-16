@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { authoriseTestAgent } from "../helpers/project-fixtures";
+import { authoriseTestAgent, grantAdminPermission } from "../helpers/project-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -19,9 +19,17 @@ vi.mock("@/services/email/mailer", async (original) => {
 import { KycStatus, Role } from "@/generated/prisma/enums";
 import { toLondonLocalInput } from "@/lib/londonTime";
 import {
+  sendRoundReviewedEmail,
+  sendRoundScoredAgentEmail,
+  sendRoundScoredLandlordEmail,
+  sendShortlistedEmail,
+} from "@/services/email/mailer";
+import {
+  agentRoundsForAdmin,
   competitionForAgent,
   competitionForOwner,
   currentRound,
+  overrideAgentRound,
   shortlistAgent,
   SHORTLIST_FIRST_MESSAGE,
 } from "@/services/landlord/agentCompetition";
@@ -425,5 +433,103 @@ describe.skipIf(!hasDb)("agent competition: database rules", () => {
         rows[0].version,
       ]),
     ).rejects.toThrow(/append-only/);
+  });
+
+  it("emails both sides when scored and on shortlisting; an Admin reviews the top-ranked agent once (ADR-110)", async () => {
+    const [admin, landlord, first, second] = [
+      await person("ADMIN"),
+      await person("LANDLORD"),
+      await person("AGENT"),
+      await person("AGENT"),
+    ];
+    await grantAdminPermission(client, admin.profileId, "PROJECT_OVERSIGHT");
+    const listingId = await approvedListing(landlord, admin);
+    const owner = asLandlord(landlord);
+    const ids: string[] = [];
+    for (const [agent, terms] of [
+      [first, offer("160,000", "1.25", "20")],
+      [second, offer("230,000", "3", "50")],
+    ] as const) {
+      const sent = await submitProposal(asAgent(agent), listingId, terms);
+      if (!sent.ok) throw new Error(sent.error);
+      ids.push(sent.data.id);
+    }
+    const emailsTo = (mock: unknown, listing = listingId) =>
+      vi
+        .mocked(mock as (p: { to: string; listingId: string }) => Promise<void>)
+        .mock.calls.map(([p]) => p)
+        .filter((p) => p.listingId === listing);
+
+    await endWindow(listingId);
+    const round = await currentRound(listingId);
+    expect(round?.status).toBe("CLOSED");
+    // A second read does not send them again.
+    await currentRound(listingId);
+    expect(emailsTo(sendRoundScoredLandlordEmail)).toEqual([
+      expect.objectContaining({
+        to: `round-${landlord.profileId}@proplink.test`,
+        offers: 2,
+      }),
+    ]);
+    const agentMails = emailsTo(sendRoundScoredAgentEmail);
+    expect(agentMails).toHaveLength(2);
+    expect(agentMails.find((m) => m.to.includes(second.profileId))).toMatchObject({
+      rank: 2,
+      entries: 2,
+    });
+
+    const listed = await shortlistAgent(owner, ids[1]);
+    expect(listed.ok).toBe(true);
+    expect(emailsTo(sendShortlistedEmail)).toEqual([
+      expect.objectContaining({ to: `round-${second.profileId}@proplink.test` }),
+    ]);
+
+    // The Admin sees the whole scored table.
+    const view = (await agentRoundsForAdmin()).find((r) => r.id === round!.id);
+    expect(view).toMatchObject({
+      phase: "closed",
+      offers: 2,
+      scoredWinner: ids[0],
+      review: null,
+    });
+    expect(view!.entries.map((e) => [e.proposalId, e.rank, e.shortlisted])).toEqual([
+      [ids[0], 1, false],
+      [ids[1], 2, true],
+    ]);
+
+    const actor = { profileId: admin.profileId, legacyUserId: admin.legacyUserId };
+    const reason = "Appeal upheld: the reviews were miscounted.";
+    // Not without project oversight; not a short reason.
+    const plain = await person("ADMIN");
+    expect(
+      await overrideAgentRound(
+        { profileId: plain.profileId, legacyUserId: plain.legacyUserId },
+        round!.id,
+        ids[1],
+        reason,
+      ),
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(await overrideAgentRound(actor, round!.id, ids[1], "short")).toMatchObject({
+      ok: false,
+    });
+    expect(await overrideAgentRound(actor, round!.id, ids[1], reason)).toEqual({
+      ok: true,
+    });
+    expect(await overrideAgentRound(actor, round!.id, ids[0], reason)).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+
+    expect(await competitionForOwner(owner, listingId)).toMatchObject({
+      reviewedPick: ids[1],
+    });
+    expect(emailsTo(sendRoundReviewedEmail)).toHaveLength(1);
+    const reviewed = (await agentRoundsForAdmin()).find((r) => r.id === round!.id);
+    expect(reviewed?.review).toMatchObject({ proposalId: ids[1], reason });
+    const { rows } = await client.query(
+      `SELECT action FROM public."AuditLog" WHERE "entityId" = $1`,
+      [round!.scoringRunId],
+    );
+    expect(rows.map((row) => row.action)).toContain("SCORING_RUN_OVERRIDDEN");
   });
 });

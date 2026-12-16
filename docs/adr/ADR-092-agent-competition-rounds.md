@@ -65,6 +65,8 @@ valuation visit and then chooses one.
   longer be reached in a new round, since at most three Agents may visit.
 - The mandate still copies the contract period from the proposal; the
   timeline is used for scoring only.
+- Built later in ADR-110: the two emails and the Admin review screen.
+  The Agent's appeal screen is `/account/results` (ADR-108).
 - Not built here: emails for "scores are ready" and "you are shortlisted"
   (both sides see it on their pages), an Agent's own appeal screen, and the
   Admin override screen for a round. The data and services for override

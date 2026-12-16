@@ -108,6 +108,11 @@ export function CompetitionPanel({
                     </td>
                     <th scope="row" className="px-5 py-3 font-semibold text-primary">
                       {row.name}
+                      {competition.reviewedPick === row.proposalId && (
+                        <span className="mt-1 block">
+                          <Badge tone="intel">PropLink&apos;s pick after review</Badge>
+                        </span>
+                      )}
                     </th>
                     <td className="px-5 py-3 font-semibold text-primary tabular-nums">
                       {row.score.total}

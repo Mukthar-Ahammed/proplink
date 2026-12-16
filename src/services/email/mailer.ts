@@ -365,6 +365,62 @@ export async function sendPriceAgreedEmail(params: {
   });
 }
 
+// ADR-110 — an agent competition round (ADR-092) was scored, and the
+// Landlord shortlisted an Agent. Never another agent's figures.
+
+export async function sendRoundScoredLandlordEmail(params: {
+  to: string;
+  listingTitle: string;
+  listingId: string;
+  offers: number;
+}) {
+  const agents = params.offers === 1 ? "1 agent" : `${params.offers} agents`;
+  await mailer.send({
+    to: params.to,
+    subject: `Offers on "${params.listingTitle}" are scored`,
+    text: `Offers on "${params.listingTitle}" have closed: ${agents} offered. Each offer now has a score out of 100. Shortlist up to three agents for a free valuation visit, then choose one.\n\nSee the scores: ${baseUrl()}/landlord/listings/${params.listingId}/proposals`,
+  });
+}
+
+export async function sendRoundScoredAgentEmail(params: {
+  to: string;
+  listingTitle: string;
+  listingId: string;
+  rank: number;
+  entries: number;
+  total: number;
+}) {
+  await mailer.send({
+    to: params.to,
+    subject: `Your offer on "${params.listingTitle}" is scored`,
+    text: `Offers on "${params.listingTitle}" have closed. Your offer scored ${params.total} out of 100 and ranked ${params.rank} of ${params.entries}. The landlord now shortlists up to three agents for a visit; we will email you if you are one of them.\n\nYour score and how it was worked out: ${baseUrl()}/agent/marketplace/${params.listingId}\nAll your results, and asking for a review: ${baseUrl()}/account/results`,
+  });
+}
+
+export async function sendShortlistedEmail(params: {
+  to: string;
+  listingTitle: string;
+  listingId: string;
+}) {
+  await mailer.send({
+    to: params.to,
+    subject: `You are shortlisted for "${params.listingTitle}"`,
+    text: `The landlord shortlisted you for a free valuation visit to "${params.listingTitle}". Request a visit and suggest some times; the full address reaches you once the landlord accepts.\n\nRequest a visit: ${baseUrl()}/agent/marketplace/${params.listingId}?tab=visit`,
+  });
+}
+
+export async function sendRoundReviewedEmail(params: {
+  to: string;
+  listingTitle: string;
+  listingId: string;
+}) {
+  await mailer.send({
+    to: params.to,
+    subject: `PropLink reviewed the scores on "${params.listingTitle}"`,
+    text: `PropLink reviewed the agent scores on "${params.listingTitle}" and changed which agent it ranks first. The agent is marked on your listing. The choice of agent is still yours.\n\nSee the scores: ${baseUrl()}/landlord/listings/${params.listingId}/proposals`,
+  });
+}
+
 // ADR-095 — the Solicitor's application and fee schedule. Email is for
 // notifications only (Brief v3.0 §6): no documents, a link back to the app.
 

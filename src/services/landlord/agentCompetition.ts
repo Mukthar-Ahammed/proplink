@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { Prisma } from "@/generated/prisma/client";
 import {
+  AdminPermission,
   AgentCompetitionStatus,
   AgentProposalStatus,
   LandlordListingStatus,
@@ -14,6 +15,12 @@ import {
 } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/services/admin/audit";
+import { hasAdminPermission } from "@/services/admin/permissions";
+import {
+  tellRoundReviewed,
+  tellRoundScored,
+  tellShortlisted,
+} from "@/services/landlord/agentRoundNotices";
 import type { LandlordActor, ServiceResult } from "@/services/landlord/listings";
 import { applyPenalties } from "@/services/reputation/complaints";
 import { ratingSummaries } from "@/services/reviews/reviews";
@@ -26,8 +33,9 @@ import {
 import {
   getPlatformSettings,
   getPlatformSettingsAt,
+  type AdminActor,
 } from "@/services/scoring/platformSettings";
-import { explainOwnResult, runCompetition } from "@/services/scoring/runs";
+import { explainOwnResult, overrideRun, runCompetition } from "@/services/scoring/runs";
 import { DEFAULT_PLATFORM_SETTINGS } from "@/services/scoring/settingsSchema";
 
 /**
@@ -251,7 +259,7 @@ export async function currentRound(
     });
     if (!run.ok)
       throw new Error(`Agent round ${round.id} could not be scored: ${run.error}`);
-    await db.agentCompetition.updateMany({
+    const closed = await db.agentCompetition.updateMany({
       where: { id: round.id, status: AgentCompetitionStatus.OPEN },
       data: {
         status: AgentCompetitionStatus.CLOSED,
@@ -259,6 +267,8 @@ export async function currentRound(
         scoringRunId: run.runId,
       },
     });
+    // ADR-110: only the request that closed the round sends the emails.
+    if (closed.count === 1) await tellRoundScored(round.listingId, run.outcome.results);
   }
   return db.agentCompetition.findUnique({
     where: { id: round.id },
@@ -377,6 +387,8 @@ export type OwnerCompetition = {
   scores: Record<string, ProposalScore>;
   shortlisted: string[];
   shortlistLeft: number;
+  /** ADR-110: the proposal an Admin ranked first after a review, if any. */
+  reviewedPick: string | null;
 };
 
 const toScores = (results: ScoreResult[]): Record<string, ProposalScore> =>
@@ -416,6 +428,7 @@ export async function competitionForOwner(
       scores: {},
       shortlisted: [],
       shortlistLeft: 0,
+      reviewedPick: null,
     };
   }
   if (round.status === AgentCompetitionStatus.OPEN) {
@@ -430,13 +443,14 @@ export async function competitionForOwner(
       scores: toScores(outcome.results),
       shortlisted: [],
       shortlistLeft: MAX_SHORTLIST,
+      reviewedPick: null,
     };
   }
   const [run, shortlist, offers] = await Promise.all([
     round.scoringRunId
       ? db.scoringRun.findUnique({
           where: { id: round.scoringRunId },
-          select: { results: true },
+          select: { results: true, overrideWinnerEntryId: true },
         })
       : null,
     db.agentShortlistEntry.findMany({
@@ -456,6 +470,7 @@ export async function competitionForOwner(
     scores: toScores(results),
     shortlisted: shortlist.map((entry) => entry.proposalId),
     shortlistLeft: Math.max(0, MAX_SHORTLIST - shortlist.length),
+    reviewedPick: run?.overrideWinnerEntryId ?? null,
   };
 }
 
@@ -516,6 +531,7 @@ export async function shortlistAgent(
       agentId: proposal.agentId,
     },
   });
+  await tellShortlisted(proposal.agentId, proposal.listingId);
   return { ok: true, data: { listingId: proposal.listingId } };
 }
 
@@ -568,4 +584,189 @@ export async function competitionForAgent(
         }
       : null,
   };
+}
+
+// ── Admin (ADR-110) ──────────────────────────────────────────────────────
+
+const REVIEW_DAYS = 30;
+
+export type AdminRoundEntry = {
+  proposalId: string;
+  agentName: string;
+  rank: number;
+  total: number;
+  tied: boolean;
+  penalised: boolean;
+  /** The offer still stands (not withdrawn or declined). */
+  open: boolean;
+  shortlisted: boolean;
+};
+
+export type AdminAgentRound = {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  city: string | null;
+  landlordName: string;
+  phase: "open" | "closed" | "ended";
+  closesAt: Date;
+  closedAt: Date | null;
+  endedAt: Date | null;
+  /** Offers standing in the round now. */
+  offers: number;
+  entries: AdminRoundEntry[];
+  /** The automatic top entry and, if an Admin changed it, the review. */
+  scoredWinner: string | null;
+  review: { proposalId: string; reason: string; at: Date } | null;
+  appeals: { open: number; total: number };
+};
+
+/**
+ * Agent rounds for the Admin (Brief v3.0 §7: "open to Admin override and
+ * appeal"): every live round, and those that ended in the last 30 days,
+ * with the full scored table. Admins see every agent's figures.
+ */
+export async function agentRoundsForAdmin(
+  now: Date = new Date(),
+): Promise<AdminAgentRound[]> {
+  const since = new Date(now.getTime() - REVIEW_DAYS * 24 * HOUR_MS);
+  const rounds = await db.agentCompetition.findMany({
+    where: {
+      status: { not: AgentCompetitionStatus.LEGACY },
+      OR: [{ endedAt: null }, { endedAt: { gte: since } }],
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: {
+      ...ROUND_SELECT,
+      endedAt: true,
+      listing: { select: { title: true, city: true, owner: { select: { name: true } } } },
+      shortlist: { select: { proposalId: true } },
+    },
+  });
+  if (rounds.length === 0) return [];
+  const runIds = rounds.flatMap((round) =>
+    round.scoringRunId ? [round.scoringRunId] : [],
+  );
+  const [runs, standing] = await Promise.all([
+    db.scoringRun.findMany({
+      where: { id: { in: runIds } },
+      select: {
+        id: true,
+        results: true,
+        winnerEntryId: true,
+        overrideWinnerEntryId: true,
+        overrideReason: true,
+        overriddenAt: true,
+        appeals: { select: { status: true } },
+      },
+    }),
+    db.agentProposal.findMany({
+      where: {
+        competitionId: { in: rounds.map((round) => round.id) },
+        status: AgentProposalStatus.SUBMITTED,
+      },
+      select: { id: true, competitionId: true },
+    }),
+  ]);
+  const runById = new Map(runs.map((run) => [run.id, run]));
+  const results = (value: unknown) =>
+    Array.isArray(value) ? (value as unknown as ScoreResult[]) : [];
+  const entryIds = runs.flatMap((run) => results(run.results).map((entry) => entry.id));
+  const proposals = await db.agentProposal.findMany({
+    where: { id: { in: entryIds } },
+    select: { id: true, status: true, agent: { select: { name: true } } },
+  });
+  const proposalById = new Map(proposals.map((proposal) => [proposal.id, proposal]));
+
+  return rounds.map((round) => {
+    const run = round.scoringRunId ? runById.get(round.scoringRunId) : undefined;
+    const shortlisted = new Set(round.shortlist.map((entry) => entry.proposalId));
+    const entries = results(run?.results).map((entry) => {
+      const proposal = proposalById.get(entry.id);
+      return {
+        proposalId: entry.id,
+        agentName: proposal?.agent.name ?? "Agent",
+        rank: entry.rank,
+        total: entry.total,
+        tied: entry.tied,
+        penalised: entry.penalised,
+        open: proposal?.status === AgentProposalStatus.SUBMITTED,
+        shortlisted: shortlisted.has(entry.id),
+      };
+    });
+    return {
+      id: round.id,
+      listingId: round.listingId,
+      listingTitle: round.listing.title,
+      city: round.listing.city,
+      landlordName: round.listing.owner.name ?? "Landlord",
+      phase: round.endedAt
+        ? "ended"
+        : round.status === AgentCompetitionStatus.OPEN
+          ? "open"
+          : "closed",
+      closesAt: round.closesAt,
+      closedAt: round.closedAt,
+      endedAt: round.endedAt,
+      offers: standing.filter((proposal) => proposal.competitionId === round.id).length,
+      entries,
+      scoredWinner: run?.winnerEntryId ?? null,
+      review:
+        run?.overrideWinnerEntryId && run.overriddenAt
+          ? {
+              proposalId: run.overrideWinnerEntryId,
+              reason: run.overrideReason ?? "",
+              at: run.overriddenAt,
+            }
+          : null,
+      appeals: {
+        open: run?.appeals.filter((appeal) => appeal.status === "OPEN").length ?? 0,
+        total: run?.appeals.length ?? 0,
+      },
+    };
+  });
+}
+
+/**
+ * An Admin changes which agent a scored round ranks first, with a reason
+ * (ADR-091 `overrideRun`, once per round). The Landlord still chooses: the
+ * review marks PropLink's pick on their score table and emails them. Only
+ * while the round is live and the chosen offer still stands.
+ */
+export async function overrideAgentRound(
+  admin: AdminActor,
+  roundId: string,
+  proposalId: string,
+  reason: unknown,
+): Promise<ServiceResult> {
+  if (!(await hasAdminPermission(admin.profileId, AdminPermission.PROJECT_OVERSIGHT))) {
+    return bad("You need the project oversight permission", 403);
+  }
+  if (!z.uuid().safeParse(roundId).success || !z.uuid().safeParse(proposalId).success) {
+    return bad("Round not found", 404);
+  }
+  const round = await db.agentCompetition.findUnique({
+    where: { id: roundId },
+    select: { listingId: true, status: true, scoringRunId: true, endedAt: true },
+  });
+  if (!round) return bad("Round not found", 404);
+  if (round.status !== AgentCompetitionStatus.CLOSED || !round.scoringRunId) {
+    return bad("Only a scored round can be reviewed", 409);
+  }
+  if (round.endedAt) {
+    return bad("This round has ended; an agent's mandate was accepted", 409);
+  }
+  const standing = await db.agentProposal.findFirst({
+    where: { id: proposalId, status: AgentProposalStatus.SUBMITTED },
+    select: { id: true },
+  });
+  if (!standing) return bad("Choose an offer that is still open", 409);
+  const result = await overrideRun(admin, round.scoringRunId, {
+    winnerEntryId: proposalId,
+    reason: typeof reason === "string" ? reason : "",
+  });
+  if (!result.ok) return result;
+  await tellRoundReviewed(round.listingId);
+  return { ok: true };
 }

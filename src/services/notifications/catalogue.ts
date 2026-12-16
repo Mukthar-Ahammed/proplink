@@ -194,6 +194,26 @@ export const NOTIFICATION_EVENTS: readonly NotificationEvent[] = [
     mandatory: false,
     deliveredInPhase: 1,
   },
+  // ADR-110: the agent competition round (ADR-092) tells both sides by email.
+  {
+    key: "competition.scored",
+    label: "Offers closed and scored",
+    description:
+      "Offers on a property closed and were scored: the landlord's table, or your own rank.",
+    roles: [Role.LANDLORD, Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
+  {
+    key: "competition.shortlisted",
+    label: "Shortlisted for a visit",
+    description: "A landlord shortlisted you for a free valuation visit.",
+    roles: [Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
   {
     key: "price.agreed",
     label: "Price agreed",

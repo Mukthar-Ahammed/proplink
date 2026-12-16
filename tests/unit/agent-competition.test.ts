@@ -30,11 +30,20 @@ vi.mock("@/services/scoring/platformSettings", () => ({
 vi.mock("@/services/scoring/runs", () => ({
   runCompetition: vi.fn(),
   explainOwnResult: vi.fn(),
+  overrideRun: vi.fn(),
+}));
+vi.mock("@/services/admin/permissions", () => ({ hasAdminPermission: vi.fn() }));
+// ADR-110: the round's emails, checked as calls here.
+vi.mock("@/services/landlord/agentRoundNotices", () => ({
+  tellRoundScored: vi.fn(),
+  tellShortlisted: vi.fn(),
+  tellRoundReviewed: vi.fn(),
 }));
 
 import { Prisma } from "@/generated/prisma/client";
 import { KycStatus, Role } from "@/generated/prisma/enums";
 import { writeAudit } from "@/services/admin/audit";
+import { hasAdminPermission } from "@/services/admin/permissions";
 import {
   chooseGateMessage,
   closeDueCompetitions,
@@ -42,18 +51,24 @@ import {
   competitionForOwner,
   currentRound,
   entriesFor,
+  overrideAgentRound,
   proposalGate,
   shortlistAgent,
   visitGateMessage,
   type ProposalForScoring,
 } from "@/services/landlord/agentCompetition";
+import {
+  tellRoundReviewed,
+  tellRoundScored,
+  tellShortlisted,
+} from "@/services/landlord/agentRoundNotices";
 import { ratingSummaries } from "@/services/reviews/reviews";
 import { scoreCompetition } from "@/services/scoring/engine";
 import {
   getPlatformSettings,
   getPlatformSettingsAt,
 } from "@/services/scoring/platformSettings";
-import { explainOwnResult, runCompetition } from "@/services/scoring/runs";
+import { explainOwnResult, overrideRun, runCompetition } from "@/services/scoring/runs";
 import { DEFAULT_PLATFORM_SETTINGS } from "@/services/scoring/settingsSchema";
 
 /** Developer Brief v3.0 §4 step 2, §7 (ADR-092): agent competition rounds. */
@@ -88,6 +103,28 @@ const closed = (extra: Record<string, unknown> = {}) =>
     scoringRunId: "run-1",
     ...extra,
   });
+
+const SCORED_RESULTS = [
+  {
+    id: "p1",
+    ownerId: "a1",
+    rank: 1,
+    total: 81,
+    tied: false,
+    penalised: false,
+    breakdown: [],
+  },
+  {
+    id: "p2",
+    ownerId: "a2",
+    rank: 2,
+    total: 64,
+    tied: false,
+    penalised: false,
+    breakdown: [],
+  },
+];
+const SCORED = { ok: true, runId: "run-9", outcome: { results: SCORED_RESULTS } };
 
 const proposal = (
   id: string,
@@ -244,7 +281,7 @@ describe("currentRound", () => {
       proposal("p1", "a1", 16_000_000, { bps: 150 }, 20),
       proposal("p2", "a2", 17_000_000, { bps: 125 }, 24),
     ]);
-    vi.mocked(runCompetition).mockResolvedValue({ ok: true, runId: "run-9" } as never);
+    vi.mocked(runCompetition).mockResolvedValue(SCORED as never);
     mockDb.agentCompetition.findUnique.mockResolvedValue(
       closed({ scoringRunId: "run-9" }),
     );
@@ -261,6 +298,22 @@ describe("currentRound", () => {
       data: { status: "CLOSED", closedAt: NOW, scoringRunId: "run-9" },
     });
     expect(result?.status).toBe("CLOSED");
+    // ADR-110: "scores are ready" to the landlord and each agent who offered.
+    expect(tellRoundScored).toHaveBeenCalledWith(LISTING, SCORED_RESULTS);
+  });
+
+  it("sends no emails when another request closed the round first", async () => {
+    mockDb.agentCompetition.findFirst.mockResolvedValue(
+      round({ closesAt: new Date(NOW.getTime() - 1000) }),
+    );
+    mockDb.agentProposal.findMany.mockResolvedValue([
+      proposal("p1", "a1", 16_000_000, { bps: 150 }, 20),
+    ]);
+    vi.mocked(runCompetition).mockResolvedValue(SCORED as never);
+    mockDb.agentCompetition.updateMany.mockResolvedValue({ count: 0 });
+    mockDb.agentCompetition.findUnique.mockResolvedValue(closed());
+    await currentRound(LISTING, NOW);
+    expect(tellRoundScored).not.toHaveBeenCalled();
   });
 
   it("ends a round once its mandate is accepted, and a new one opens when the listing returns", async () => {
@@ -304,7 +357,7 @@ describe("closeDueCompetitions", () => {
     mockDb.agentProposal.findMany.mockResolvedValue([
       proposal("p1", "a1", 16_000_000, { bps: 150 }, 20),
     ]);
-    vi.mocked(runCompetition).mockResolvedValue({ ok: true, runId: "run-9" } as never);
+    vi.mocked(runCompetition).mockResolvedValue(SCORED as never);
     mockDb.agentCompetition.findUnique.mockResolvedValue(closed());
     expect(await closeDueCompetitions(NOW)).toEqual({ due: 1, closed: 1 });
   });
@@ -391,6 +444,8 @@ describe("shortlistAgent", () => {
       action: "AGENT_SHORTLISTED",
       entityId: PROPOSAL,
     });
+    // ADR-110: the agent is told by email.
+    expect(tellShortlisted).toHaveBeenCalledWith("a1", LISTING);
     // Only the listing's owner, only an open proposal.
     expect(mockDb.agentProposal.findFirst.mock.calls[0][0].where).toMatchObject({
       status: "SUBMITTED",
@@ -459,6 +514,20 @@ describe("what each side sees", () => {
       shortlisted: ["p1"],
       shortlistLeft: 2,
       scores: { p1: { rank: 1, total: 88.5 } },
+      reviewedPick: null,
+    });
+  });
+
+  it("marks the agent an Admin ranked first after a review (ADR-110)", async () => {
+    mockDb.agentProposal.count.mockResolvedValue(2);
+    mockDb.landlordListing.findFirst.mockResolvedValue({ id: LISTING });
+    mockDb.agentCompetition.findFirst.mockResolvedValue(closed());
+    mockDb.scoringRun.findUnique.mockResolvedValue({
+      results: [{ id: "p1", rank: 1, total: 88.5, tied: false, breakdown: [] }],
+      overrideWinnerEntryId: "p2",
+    });
+    expect(await competitionForOwner(LANDLORD, LISTING)).toMatchObject({
+      reviewedPick: "p2",
     });
   });
 
@@ -521,5 +590,85 @@ describe("renewal (OD-28)", () => {
         competitionId: "round-1",
       }),
     ).toMatch(/once offers close/);
+  });
+});
+
+describe("overrideAgentRound (ADR-110)", () => {
+  const ADMIN = { profileId: "admin-1", legacyUserId: "admin-user" };
+  const ROUND = "33333333-3333-4333-8333-333333333333";
+  const REASON = "Appeal upheld: reviews were miscounted.";
+  beforeEach(() => {
+    vi.mocked(hasAdminPermission).mockResolvedValue(true);
+    mockDb.agentCompetition.findUnique.mockResolvedValue({
+      listingId: LISTING,
+      status: "CLOSED",
+      scoringRunId: "run-1",
+      endedAt: null,
+    });
+    mockDb.agentProposal.findFirst.mockResolvedValue({ id: PROPOSAL });
+    vi.mocked(overrideRun).mockResolvedValue({ ok: true });
+  });
+
+  it("changes the round's top-ranked agent through the stored run and tells the landlord", async () => {
+    expect(await overrideAgentRound(ADMIN, ROUND, PROPOSAL, REASON)).toEqual({
+      ok: true,
+    });
+    expect(overrideRun).toHaveBeenCalledWith(ADMIN, "run-1", {
+      winnerEntryId: PROPOSAL,
+      reason: REASON,
+    });
+    expect(mockDb.agentProposal.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: PROPOSAL,
+      status: "SUBMITTED",
+    });
+    expect(tellRoundReviewed).toHaveBeenCalledWith(LISTING);
+  });
+
+  it("needs project oversight", async () => {
+    vi.mocked(hasAdminPermission).mockResolvedValue(false);
+    expect(await overrideAgentRound(ADMIN, ROUND, PROPOSAL, REASON)).toMatchObject({
+      status: 403,
+    });
+    expect(overrideRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses an open round, an ended round and an offer that has gone", async () => {
+    mockDb.agentCompetition.findUnique.mockResolvedValueOnce({
+      listingId: LISTING,
+      status: "OPEN",
+      scoringRunId: null,
+      endedAt: null,
+    });
+    expect(await overrideAgentRound(ADMIN, ROUND, PROPOSAL, REASON)).toMatchObject({
+      status: 409,
+      error: "Only a scored round can be reviewed",
+    });
+    mockDb.agentCompetition.findUnique.mockResolvedValueOnce({
+      listingId: LISTING,
+      status: "CLOSED",
+      scoringRunId: "run-1",
+      endedAt: NOW,
+    });
+    expect(await overrideAgentRound(ADMIN, ROUND, PROPOSAL, REASON)).toMatchObject({
+      status: 409,
+    });
+    mockDb.agentProposal.findFirst.mockResolvedValueOnce(null);
+    expect(await overrideAgentRound(ADMIN, ROUND, PROPOSAL, REASON)).toMatchObject({
+      error: "Choose an offer that is still open",
+    });
+    expect(overrideRun).not.toHaveBeenCalled();
+    expect(tellRoundReviewed).not.toHaveBeenCalled();
+  });
+
+  it("passes on the run's own refusal, such as a second override", async () => {
+    vi.mocked(overrideRun).mockResolvedValue({
+      ok: false,
+      error: "This result has already been overridden",
+      status: 409,
+    });
+    expect(await overrideAgentRound(ADMIN, ROUND, PROPOSAL, REASON)).toMatchObject({
+      status: 409,
+    });
+    expect(tellRoundReviewed).not.toHaveBeenCalled();
   });
 });

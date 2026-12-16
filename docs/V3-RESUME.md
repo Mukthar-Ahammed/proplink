@@ -84,9 +84,8 @@ Not checked:
 ## Not started
 
 - **V3-2 task 8:** AI before/after images (optional for the agent).
-- **V3-2 small gaps:** emails for "scores are ready" and "you are
-  shortlisted"; Admin screen to override an Agent round. (The Agent appeal
-  screen is built: `/account/results`, V3-7.)
+- ~~V3-2 small gaps~~: built 2026-12-16 (ADR-110): the "scores are ready"
+  and "you are shortlisted" emails, and `/admin/agent-rounds`.
 - **V3-7:** built; exit gate waits on the owner (Start here, item 7).
 - **V3-6 left for later:** the live call provider adapter (OD-62), the live
   web push sender (VAPID keys), real agreement wording (OD-63), the
@@ -578,3 +577,24 @@ time. Every spec and browser project has now run at least once.
   the repository variable `E2E_ENABLED=true` and the `E2E_*` database and
   Supabase secrets, which only the owner can set. Until then the
   timing-sensitive browser tests stay unjudged.
+
+## Session 2026-12-16 (afternoon): V3-2 small gaps built (ADR-110)
+
+- Emails: "scores are ready" to the Landlord and to each Agent who offered
+  (own score and rank only), sent once by the request that closes the
+  round; "you are shortlisted" to the Agent. New events
+  `competition.scored` and `competition.shortlisted`.
+- `/admin/agent-rounds` (project oversight, in the Review queues menu):
+  live and recent rounds with the full scored table; a one-time change of
+  the top-ranked agent with a reason. The Landlord's table marks
+  "PropLink's pick after review" and the Landlord is emailed; the choice
+  stays theirs. Appeals are still decided on `/admin/lead-competitions`.
+- No migration. Checks: typecheck and lint clean; unit 146 files / 2,108
+  tests; full suite on Docker 202 files / 2,392 tests with one failure in
+  `v3-retention-db`, a parallel-run flake (`privacy-db` runs the same job).
+  That test now checks what is left; both files pass alone. Browser:
+  `v3-pipeline` 5/5 on desktop against development, now including the new
+  page.
+- Not checked in a browser: the Landlord's "pick after review" badge (no
+  dev round has an override), the emails themselves (mock mailer).
+- Left in V3-2: task 8 (AI before/after images, optional).

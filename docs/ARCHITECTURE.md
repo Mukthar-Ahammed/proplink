@@ -1298,6 +1298,12 @@ flags), 20261219000000 (agreement drafts), 20261220000000 (push).
   and `CO_INVESTOR_OFFERS_ENABLED` in `src/env.ts` default to on outside
   production and off in production; the entry actions refuse while off.
   Register: `docs/compliance/V3-LEGAL-GATES.md`.
+- **Agent round emails and Admin review (ADR-110):** `src/services/landlord/agentRoundNotices.ts`
+  sends "scores are ready" (Landlord, and each Agent their own rank) and
+  "you are shortlisted", under the `competition.scored` and
+  `competition.shortlisted` events. `/admin/agent-rounds` (project oversight)
+  lists rounds with their scored tables; `overrideAgentRound` changes the
+  top-ranked agent once, through `overrideRun`.
 
 ## Platform fee (ADR-098)
 

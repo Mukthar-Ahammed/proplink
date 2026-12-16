@@ -137,6 +137,7 @@ test("An Admin decides the appeal, and the v3.0 Admin pages pass the checks", as
   expect(
     await checkPages(page, [
       "/admin/lead-competitions",
+      "/admin/agent-rounds",
       "/admin/co-investor-rounds",
       "/admin/solicitors/competitions",
       "/admin/solicitor-applications",

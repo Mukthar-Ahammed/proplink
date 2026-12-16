@@ -62,6 +62,9 @@ const SERVICE_USERS = [
   // city, asking price and valuation; listing moderation permission).
   "src/app/admin/projects/new/",
   "src/app/admin/valuation-gaps/",
+  // ADR-110: agent competition rounds for the Admin (listing title, town,
+  // landlord name and the scored table; project oversight permission).
+  "src/app/admin/agent-rounds/",
 ];
 /** Download links that skip the owner/Admin check: Landlord service only. */
 const GRANTED_LINK_CALL = /createGrantedDownloadLink\s*\(/;

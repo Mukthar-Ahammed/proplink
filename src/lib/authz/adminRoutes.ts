@@ -18,6 +18,7 @@ export const ADMIN_ROUTE_PERMISSIONS: readonly (readonly [string, string | null]
   ["/admin/chats", "CHAT_AUTHORIZATION"],
   ["/admin/kyc", "VERIFICATION"],
   ["/admin/lead-competitions", "VERIFICATION"],
+  ["/admin/agent-rounds", "PROJECT_OVERSIGHT"],
   ["/admin/co-investor-rounds", "VERIFICATION"],
   ["/admin/landlord-listings", "LISTING_MODERATION"],
   ["/admin/moderation", "LISTING_MODERATION"],

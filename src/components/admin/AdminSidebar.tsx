@@ -48,6 +48,11 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
         hint: "Disputed agent visits and the visit rules",
       },
       {
+        label: "Agent rounds",
+        href: "/admin/agent-rounds",
+        hint: "Agent competition scores; change which agent a round ranks first",
+      },
+      {
         label: "Lead competitions",
         href: "/admin/lead-competitions",
         hint: "Proof of funds, live Lead rounds, winner overrides and appeals",

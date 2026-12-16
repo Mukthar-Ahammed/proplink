@@ -9,7 +9,7 @@ step) and `phase-1-roles-access` (Phase 1 in progress, ADR-020).
 
 ## 2026-12-15 Brief v3.0, phases V3-0 to V3-7 (ADR-091 to ADR-108)
 
-- Brief v3.0 phases V3-0 to V3-7 are built on `design-refresh` (uncommitted): platform settings and scoring, Solicitor membership, Agent, Lead Investor, Solicitor and Co-Investor competitions, the 1% platform fee (off), client-account view, reviews and reputation, booked calls (test provider), agreement drafting with AI help, web push (test sender), and the V3-7 hardening (ADR-091 to ADR-108). Where it stands: `docs/V3-RESUME.md`. Not launched: the legal gates in `docs/compliance/V3-LEGAL-GATES.md` have no sign-off, and the owner's checks in `docs/MANUAL_CHECKS.md` (Brief v3.0 section) are not done.
+- Brief v3.0 phases V3-0 to V3-7 are built and committed on `design-refresh` (pull request #4 on the fork): platform settings and scoring, Solicitor membership, Agent, Lead Investor, Solicitor and Co-Investor competitions, the 1% platform fee (off), client-account view, reviews and reputation, booked calls (test provider), agreement drafting with AI help, web push (test sender), and the V3-7 hardening (ADR-091 to ADR-108). Where it stands: `docs/V3-RESUME.md`. Not launched: the legal gates in `docs/compliance/V3-LEGAL-GATES.md` have no sign-off, and the owner's checks in `docs/MANUAL_CHECKS.md` (Brief v3.0 section) are not done.
 - **V3-7 (ADR-108):** permission matrix for 29 v3.0 actions across all six
   roles and a server-only check for every v3.0 table; rollback and re-apply
   of all 18 v3.0 migrations with an identical schema; retention rules for
@@ -19,6 +19,9 @@ step) and `phase-1-roles-access` (Phase 1 in progress, ADR-020).
 - **Database:** 95 migrations, applied to development only. Not applied to
   staging or production.
 - **Open:** OD-51 to OD-66; owner tasks H9.1 to H9.5 in `HUMAN_TASKS.md`.
+- **2026-12-16 (ADR-110):** the agent round's "scores are ready" and "you
+  are shortlisted" emails, and `/admin/agent-rounds` to review a round's
+  top-ranked agent with a reason.
 - **Not built:** V3-2 task 8 (AI before/after images); live call provider;
   live web-push sender; lawyer's wording for templates and terms.
 
