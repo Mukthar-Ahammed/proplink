@@ -45,7 +45,9 @@ describe.skipIf(!hasDb)("v3.0 retention (V3-7 task 3)", () => {
       [member.profileId, idle, neverUsed, inUse, fresh],
     );
     const result = await runRetention();
-    expect(result.deleted.idlePushSubscriptions).toBeGreaterThanOrEqual(2);
+    // privacy-db runs the same job in parallel and may delete these rows
+    // first, so this run's own count can be lower; what is left is the test.
+    expect(result.deleted.idlePushSubscriptions).toEqual(expect.any(Number));
     const { rows } = await client.query(
       `SELECT endpoint FROM public.push_subscriptions WHERE "profileId" = $1`,
       [member.profileId],
