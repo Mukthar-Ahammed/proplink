@@ -16,8 +16,9 @@ the decisions are in `docs/adr/ADR-091-*.md` to `ADR-094-*.md`. The brief itself
 3. ~~Check the new screens in a browser.~~ Done 2026-12-14 at desktop
    width against development (see the session log). Phone width and saving
    the Admin settings form are still unchecked.
-4. **Review and commit.** Nothing from this work is committed. Branch is
-   `design-refresh`, which also holds uncommitted work from other sessions.
+4. ~~Review and commit.~~ Done 2026-12-16: commit `632cea8` on
+   `design-refresh` holds all of it (ADR-083 to ADR-109). Committed locally,
+   **not pushed**.
 5. **V3-0 to V3-7 are built.** The only build task left is **V3-2 task 8**
    (AI before/after images, optional). The V3-7 exit gate is **not met**:
    see item 7.
@@ -528,3 +529,27 @@ time. Every spec and browser project has now run at least once.
   `marketplace-search` distress filter (1).
 - The timing failures need a production build to judge; that is what the
   Playwright config and CI use.
+
+## Session 2026-12-16 (later): committed; three older browser tests updated
+
+- **Committed** everything as `632cea8` on `design-refresh` (local only, not
+  pushed). Before it: typecheck clean, lint clean (the 2 old warnings), unit
+  suite 146 files / 2,098 tests pass, no secrets found. The real-database
+  tests were not re-run (Docker Desktop was not running).
+- **Tests updated to match the app** (run on a local dev server, port 3100):
+  - `investor-project`: the setup now adds the Agent's report and the
+    Landlord's agreed price (ADR-093); the purchase amount is read, not
+    typed. Passes 1/1.
+  - `private-listing-leakage`: the Agent no longer expects the street before
+    acceptance (ADR-083); the proposal form is opened on its tab and the
+    timeline is filled (ADR-092); clean-up removes the round. The form test
+    passes.
+  - Phone `smoke`: picks a marketplace link that is visible. Passes 4/4.
+- **Still failing on the dev server:** the three crawl tests in
+  `private-listing-leakage` (Buyer, Investor, Agent). Each finishes its
+  40-page crawl with nothing found, then runs out of its 150 seconds on the
+  last private URLs. A timing failure; judge it on a production build (CI).
+  A timed-out run skips nothing in clean-up (`afterAll` still runs).
+- **Not touched:** the `visual` screenshots (re-record them where CI runs),
+  the two 404-versus-200 checks (needs a decision), `admin-moderation`,
+  `v36`, `marketplace-search`, the `journeys` Investor step.

@@ -17,7 +17,8 @@ test.beforeEach(async ({ page }) => {
 test("landing page and its entry points", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.locator('a[href^="/marketplace"]').first()).toBeVisible();
+  // On a phone the header's link sits in the closed menu, so take one that shows.
+  await expect(page.locator('a[href^="/marketplace"]:visible').first()).toBeVisible();
 });
 
 test("marketplace search and a listing page", async ({ page }) => {
