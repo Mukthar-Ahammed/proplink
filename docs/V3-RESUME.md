@@ -567,3 +567,14 @@ time. Every spec and browser project has now run at least once.
   removing them from history needs a forced push.
 - CI runs only on pushes to `main` and on pull requests, so this push
   started no CI run. Open a pull request to get one.
+- Pull request #4 (`design-refresh` into the fork's `main`):
+  https://github.com/Mukthar-Ahammed/proplink/pull/4. Not merged.
+- The first CI run failed its audit on three new `cross-spawn` advisories
+  (one critical, two high; Windows only, through ESLint and Prisma's dev
+  tooling). Fixed by an override to 7.1.2 in `package.json`. The files the
+  branch changes were also formatted with Prettier (CI checks them).
+- Second CI run: typecheck, lint, unit tests and production build pass;
+  Semgrep and secret scanning pass. **Playwright did not run:** it needs
+  the repository variable `E2E_ENABLED=true` and the `E2E_*` database and
+  Supabase secrets, which only the owner can set. Until then the
+  timing-sensitive browser tests stay unjudged.
