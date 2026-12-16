@@ -36,6 +36,8 @@ const BARE_ROUTES = [
   // opening the link would otherwise see their own header above the card.
   "/invite/agent",
   "/invite/solicitor",
+  // ADR-090: the appointed firm names its solicitor on an AuthShell card.
+  "/invite/firm",
 ];
 
 const SHELL_PREFIXES = ["/admin"];

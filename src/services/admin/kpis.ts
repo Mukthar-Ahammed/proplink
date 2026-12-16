@@ -12,6 +12,11 @@ import {
 } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { reviewQueueMetrics } from "@/services/landlord/reviewQueue";
+import {
+  firmAttention,
+  INSURANCE_WARNING_DAYS,
+} from "@/services/projects/solicitorFirms";
+import { choicesToAppoint } from "@/services/projects/solicitorSelection";
 
 /**
  * Admin KPIs (Phase 6 Task 4, ADR-061): queue times, chat authorisations,
@@ -40,6 +45,8 @@ export async function adminKpis(now = new Date()) {
     offers,
     dealsCompleted,
     solicitorsToClose,
+    firms,
+    choices,
   ] = await Promise.all([
     reviewQueueMetrics(now),
     db.kycSubmission.count({ where: { status: KycSubmissionStatus.SUBMITTED } }),
@@ -105,6 +112,8 @@ export async function adminKpis(now = new Date()) {
       },
       select: { project: { select: { statusChangedAt: true } } },
     }),
+    firmAttention(now),
+    choicesToAppoint(),
   ]);
   const oldestReady = solicitorsToClose
     .map((s) => s.project.statusChangedAt)
@@ -140,6 +149,31 @@ export async function adminKpis(now = new Date()) {
         waiting: solicitorsToClose.length,
         oldestMinutes: minutesSince(oldestReady, now),
         note: "Projects settled after sale, or closed (Admin → Projects)",
+      },
+      {
+        name: "Solicitor choices to appoint",
+        waiting: choices.count,
+        oldestMinutes: minutesSince(choices.oldestAt, now),
+        note:
+          choices.conflicts > 0
+            ? `${choices.conflicts} with a conflict raised by the agent`
+            : "Lead Investors' firm choices (Admin → Projects → Solicitor)",
+      },
+      {
+        name: "Solicitor firms to check",
+        waiting: firms.pending,
+        oldestMinutes: minutesSince(firms.oldestPendingAt, now),
+        note:
+          [
+            firms.notApprovedLive > 0
+              ? `${firms.notApprovedLive} unapproved firm(s) still on a live project`
+              : null,
+            firms.insuranceDue > 0
+              ? `${firms.insuranceDue} insurance renewal(s) within ${INSURANCE_WARNING_DAYS} days`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "Admin → Solicitor panel",
       },
     ],
     subscriptions: subscriptions.map((s) => ({

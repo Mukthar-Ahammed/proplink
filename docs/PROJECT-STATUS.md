@@ -7,6 +7,72 @@ step) and `phase-1-roles-access` (Phase 1 in progress, ADR-020).
 
 **Last Phase 0 implementation commit:** `67ad6c5` (2026-11-16).
 
+## 2026-12-15 Brief v3.0, phases V3-0 to V3-7 (ADR-091 to ADR-108)
+
+- Brief v3.0 phases V3-0 to V3-7 are built and committed on `design-refresh` (pull request #4 on the fork): platform settings and scoring, Solicitor membership, Agent, Lead Investor, Solicitor and Co-Investor competitions, the 1% platform fee (off), client-account view, reviews and reputation, booked calls (test provider), agreement drafting with AI help, web push (test sender), and the V3-7 hardening (ADR-091 to ADR-108). Where it stands: `docs/V3-RESUME.md`. Not launched: the legal gates in `docs/compliance/V3-LEGAL-GATES.md` have no sign-off, and the owner's checks in `docs/MANUAL_CHECKS.md` (Brief v3.0 section) are not done.
+- **V3-7 (ADR-108):** permission matrix for 29 v3.0 actions across all six
+  roles and a server-only check for every v3.0 table; rollback and re-apply
+  of all 18 v3.0 migrations with an identical schema; retention rules for
+  proposals, proof-of-funds documents, call records and drafts; one "Your
+  results" page with an appeal for every competition; privacy and terms
+  drafts updated; browser journey on desktop and phone with axe.
+- **Database:** 95 migrations, applied to development only. Not applied to
+  staging or production.
+- **Open:** OD-51 to OD-67; owner tasks H9.1 to H9.5 in `HUMAN_TASKS.md`.
+- **2026-12-16 (ADR-110):** the agent round's "scores are ready" and "you
+  are shortlisted" emails, and `/admin/agent-rounds` to review a round's
+  top-ranked agent with a reason.
+- **2026-12-16 (ADR-111):** V3-2 task 8, optional before/after pictures on
+  the Agent's report, watermarked "illustrative" in the pixels, from the
+  daily AI budget; mock provider only until a picture provider is chosen
+  (OD-67). Migration `20261221000000_report_illustrations` applied to
+  development.
+- **2026-12-16 (night):** phone-width sweep at 375px
+  (`tests/e2e/phone-sweep.spec.ts`) fixed the top bar overflowing on
+  Landlord and investor pages, tab bars widening detail pages by up to
+  344px, unlinked form labels and keyboard-unreachable scrolling tables;
+  the Landlord's before/after panel checked in a browser. All 19 v3.0
+  migrations rolled back and re-applied on Docker with an identical schema.
+- **Not built:** a live picture provider (OD-67); live call provider;
+  live web-push sender; lawyer's wording for templates and terms.
+
+## 2026-11-26 client change 1, Phase A (ADR-083, branch `design-refresh`)
+
+- Landlords give only the basics; the server fills the area from the
+  postcode (postcodes.io, mock in tests) and writes the listing text (AI or
+  a fixed template). The ownership document stays required; photos optional.
+- Agents see the street and full postcode only once the Landlord accepts
+  them (OD-36); agents with proposals already open keep it (OD-37).
+- Migration `20261126000000_landlord_quick_listing` (additive, with
+  rollback) is written but not applied anywhere yet. Unit tests pass; the
+  database tests need a migrated test database.
+- **Phase B built (ADR-084):** site visits with address on acceptance,
+  dispute handling and visit rules; migration
+  `20261126010000_site_visits` written, not applied. - **Phase C built (ADR-085):** Agent property reports lead what investors
+  and buyers see (valuation private, OD-40); image uploads now lose GPS and
+  other metadata. Migration `20261126020000_agent_property_reports`
+  written, not applied.
+- **Solicitor panel, Phase S1 built (ADR-086, OD-41):** Solicitors are
+  appointed only from Admin-checked, approved firms. Migration
+  `20261127000000_solicitor_firms` written, not applied. S2 built too: one
+  login per person across projects, instructions accepted in the app,
+  per-project access and RLS (migration
+  `20261127010000_solicitor_multi_project`, not applied). S3 built too: the
+  Lead Investor chooses the firm, the Agent may raise a conflict, the
+  Solicitor confirms no conflict and may quote a fee (migration
+  `20261127020000_solicitor_selection`, not applied).
+- **The firm names its Solicitor (ADR-090, OD-48, 2026-11-28):** the Admin
+  appoints the firm; the firm's contact email gets a link to name the fee
+  earner, who then gets the normal invitation. Migration
+  `20261128010000_solicitor_firm_nominations` applied to the dev database.
+- **Solicitor fees (ADR-087, OD-44, 2026-11-28):** the Lead Investor pays
+  the Solicitor's invoiced fees (engagement fee, searches and disbursements,
+  abortive fees) by card, straight to the firm's own Stripe Connect account,
+  within Admin limits; deposits and completion money are only tracked, with
+  the bank-details fraud warning. Migration `20261128000000_solicitor_fees`
+  applied to the dev database. Card payments are off
+  (`SOLICITOR_FEE_PAYMENTS_ENABLED=false`) until H8.1 and H8.2.
+
 ## 2026-11-19 hosted client demo (ADR-076, branch `design-refresh`)
 
 - Netlify demo prepared: `PROPLINK_ENV=demo` (production build, mock
@@ -31,7 +97,7 @@ step) and `phase-1-roles-access` (Phase 1 in progress, ADR-020).
   Exit waits on the owner checks listed at the end of the Phase 2 report.
   PR #1's CI is green.
 - **Phase 3 build complete** on `phase-3-subscriptions-chat`: Stripe
-  subscriptions (ADR-042), Admin-authorised one-to-one chat with private
+  subscriptions (ADR-042), one-to-one chat (Admin authorisation removed by ADR-089) with private
   Realtime, attachments, notifications, Buyer ↔ Agent migration and Admin
   tools (ADR-043).
 - **Phase 4 build complete** on `phase-4-investor-projects`: investor projects

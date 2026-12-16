@@ -38,6 +38,9 @@ import { DISCLOSURE_FIELDS } from "@/services/landlord/disclosure";
 import { mandatesForOwner } from "@/services/landlord/mandates";
 
 import { attachMandateContractAction } from "../../actions";
+import { competitionForOwner } from "@/services/landlord/agentCompetition";
+
+import { CompetitionPanel } from "./CompetitionPanel";
 import { ChooseAgent, LandlordMandateControls } from "./MandateControls";
 import { AskQuestion, DeclineProposal } from "./ProposalControls";
 
@@ -93,6 +96,8 @@ export default async function ListingProposalsPage({
     role: session.user.role,
     kycStatus: session.user.kycStatus,
   };
+  // The round first: reading it scores a round whose window has ended.
+  const competition = await competitionForOwner(actor, id);
   const [result, mandates] = await Promise.all([
     listProposalsForOwner(actor, id),
     mandatesForOwner(actor, id),
@@ -106,7 +111,15 @@ export default async function ListingProposalsPage({
     (proposal) => proposal.status !== AgentProposalStatus.SUBMITTED,
   );
   const live = mandates.live;
-  const canChoose = !live && listing.status === "APPROVED";
+  // ADR-092: in a competition round the Landlord chooses once offers close,
+  // from the shortlist if there is one.
+  const competitive = competition !== null && competition.phase !== "legacy";
+  const canChoose =
+    !live && listing.status === "APPROVED" && competition?.phase !== "open";
+  const choosable =
+    competitive && competition.shortlisted.length > 0
+      ? competition.shortlisted
+      : undefined;
   const path = `/landlord/listings/${listing.id}/proposals`;
   const highest = proposals.reduce<(typeof proposals)[number] | null>(
     (best, proposal) =>
@@ -329,6 +342,17 @@ export default async function ListingProposalsPage({
 
       {tab === "compare" && (
         <TabBody>
+          {competition && competitive && !live && (
+            <CompetitionPanel
+              competition={competition}
+              listingId={listing.id}
+              agents={proposals.map((proposal) => ({
+                proposalId: proposal.id,
+                name: proposal.agent.name ?? "Agent",
+                open: proposal.status === AgentProposalStatus.SUBMITTED,
+              }))}
+            />
+          )}
           {open.length === 0 ? (
             <InvestorEmpty
               title={proposals.length === 0 ? "No proposals yet" : "No open proposals"}
@@ -352,6 +376,7 @@ export default async function ListingProposalsPage({
                 proposals={open}
                 listingId={listing.id}
                 canChoose={canChoose}
+                choosable={choosable}
               />
             </Panel>
           )}
@@ -374,10 +399,13 @@ function ProposalTable({
   proposals,
   listingId,
   canChoose,
+  choosable,
 }: {
   proposals: Proposals;
   listingId: string;
   canChoose: boolean;
+  /** ADR-092: when the Landlord has a shortlist, only these may be chosen. */
+  choosable?: string[];
 }) {
   return (
     <div className="-mx-5 overflow-x-auto border-t border-line sm:-mx-6">
@@ -440,6 +468,13 @@ function ProposalTable({
                 (p) =>
                   `${p.contractMonths} ${p.contractMonths === 1 ? "month" : "months"}`,
               ],
+              [
+                "Timeline to sale",
+                (p) =>
+                  p.timelineWeeks === null
+                    ? "Not given"
+                    : `${p.timelineWeeks} ${p.timelineWeeks === 1 ? "week" : "weeks"}`,
+              ],
               ["Proposed terms", (p) => p.terms],
               ["Pitch", (p) => p.pitch],
               ["Sent", (p) => p.submittedAt.toISOString().slice(0, 10)],
@@ -493,7 +528,7 @@ function ProposalTable({
                 ))}
                 {proposal.status === AgentProposalStatus.SUBMITTED && (
                   <>
-                    {canChoose && (
+                    {canChoose && (!choosable || choosable.includes(proposal.id)) && (
                       <ChooseAgent
                         listingId={listingId}
                         proposalId={proposal.id}

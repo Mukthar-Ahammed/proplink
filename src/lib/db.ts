@@ -3,7 +3,9 @@ import { PrismaClient } from "@/generated/prisma/client";
 
 // Single Prisma instance per process; hot-reload in dev reuses the global.
 // Runtime uses the POOLED Supabase URL; migrations use DIRECT_URL (prisma.config.ts).
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+const globalForPrisma = globalThis as unknown as {
+  prismaByClass?: Map<typeof PrismaClient, PrismaClient>;
+};
 
 function createClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
@@ -21,6 +23,16 @@ function createClient(): PrismaClient {
   return new PrismaClient({ adapter });
 }
 
-export const db = globalForPrisma.prisma ?? createClient();
+// Dev: one client per PrismaClient class. `prisma generate` (e.g. after a new
+// migration) gives a new class on the next hot reload, and a client from the
+// old class does not know the new models (`db.newModel` is undefined), so the
+// new class gets its own client. Next also loads this module in several
+// bundles (server components, actions, …), each with its own class; they
+// share nothing, so an old client is never disconnected here: another bundle
+// may still be using it. An unused one's idle connections time out by
+// themselves.
+const clients = (globalForPrisma.prismaByClass ??= new Map());
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = db;
+export const db: PrismaClient = clients.get(PrismaClient) ?? createClient();
+
+if (process.env.NODE_ENV !== "production") clients.set(PrismaClient, db);

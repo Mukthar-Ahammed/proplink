@@ -45,7 +45,12 @@ export default async function AdminAgentCompaniesPage() {
           {agents.length === 0 ? (
             <p className="text-sm text-muted">No Agent accounts yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Agent company checks"
+              tabIndex={0}
+              className="overflow-x-auto rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
               <table className="w-full text-left text-sm">
                 <thead className="text-xs tracking-wide text-muted uppercase">
                   <tr>

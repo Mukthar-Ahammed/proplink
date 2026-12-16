@@ -20,10 +20,14 @@ import { signAgreementAction } from "@/components/projects/agreementActions";
 import { AgreementList } from "@/components/projects/AgreementList";
 import { WorksPanel } from "@/components/projects/WorksPanel";
 import { LedgerPanel } from "@/components/projects/LedgerPanel";
+import { MessageSolicitorButton } from "@/components/projects/MessageSolicitorButton";
+import { canMessageSolicitor } from "@/services/chat/threads";
 import { Lifecycle } from "@/components/projects/ProjectSummary";
 import { Badge } from "@/components/ui/badge";
 import { ledgerView } from "@/services/projects/settlement";
 import { worksView } from "@/services/projects/works";
+import { MyClientAccount } from "@/components/projects/MyClientAccount";
+import { myClientAccount } from "@/services/projects/clientAccount";
 import { listAgreements } from "@/services/projects/agreements";
 import { InvestorProjectStatus, Role } from "@/generated/prisma/enums";
 import { requirePageRole } from "@/lib/authz";
@@ -58,14 +62,18 @@ export default async function LandlordProjectPage({
   };
   const project = await getLandlordProject(landlord, id);
   if (!project) notFound();
-  const [agreementList, works, ledger] = await Promise.all([
+  const [agreementList, works, ledger, solicitorChat] = await Promise.all([
     // OD-14: only agreements that name the Landlord, with only their own row.
     listAgreements(landlord, project.id),
     // Task 3a: milestones, itemised costs and updates addressed to the Landlord.
     worksView(landlord, project.id),
     ledgerView(landlord, project.id),
+    // ADR-100: a one-to-one chat with the project's Solicitor once appointed.
+    canMessageSolicitor(landlord, project.id),
   ]);
   const agreements = agreementList ?? [];
+  // ADR-102: payments the Solicitor recorded to the Landlord.
+  const myAccount = await myClientAccount(landlord, project.id);
   const path = `/landlord/projects/${project.id}`;
   const closed = project.status === InvestorProjectStatus.CLOSED;
   const toSign = agreements.some(
@@ -138,6 +146,11 @@ export default async function LandlordProjectPage({
                       <AlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
                       Closed: {project.closedReason}
                     </p>
+                  )}
+                  {solicitorChat && (
+                    <div className="mt-4">
+                      <MessageSolicitorButton projectId={project.id} />
+                    </div>
                   )}
                 </Panel>
                 <Panel title="The project">
@@ -255,6 +268,11 @@ export default async function LandlordProjectPage({
               path={path}
             />
           </Panel>
+          {myAccount && (
+            <Panel title="Client account">
+              <MyClientAccount view={myAccount} />
+            </Panel>
+          )}
         </TabBody>
       )}
     </div>

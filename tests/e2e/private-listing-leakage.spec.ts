@@ -10,7 +10,8 @@ import { runId } from "./helpers/runId";
  * Phase 2 Tasks 4 and 5 (TRD LL-2 to LL-5; acceptance criterion 3): an
  * approved, private Landlord listing is invisible to signed-out visitors,
  * search engines, Investors and Buyers, and visible to a verified Agent only
- * inside the Agent marketplace, without the Landlord's identity.
+ * inside the Agent marketplace, without the Landlord's identity or, until
+ * the Landlord accepts that Agent, the street (ADR-083).
  *
  * A throwaway Landlord's APPROVED listing (the most visible state) is filled
  * with unique markers; each role crawls the site, follows its links, calls
@@ -88,7 +89,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  // Phase 3: a proposal opens a pending chat thread (no messages are sent here).
+  // Phase 3: a proposal opens a chat thread (no messages are sent here).
   await q(
     `DELETE FROM public.chat_authorizations WHERE "threadId" IN
        (SELECT id FROM public.chat_threads WHERE "contextId" = $1)`,
@@ -101,6 +102,8 @@ test.afterAll(async () => {
     [LISTING_ID],
   );
   await q(`DELETE FROM public.agent_proposals WHERE "listingId" = $1`, [LISTING_ID]);
+  // ADR-092: the round the Agent's visit opened (never scored, so no other rows).
+  await q(`DELETE FROM public.agent_competitions WHERE "listingId" = $1`, [LISTING_ID]);
   await q("DELETE FROM public.landlord_listings WHERE id = $1", [LISTING_ID]);
   await q("DELETE FROM auth.users WHERE id = $1", [LANDLORD_ID]);
   await closeDb();
@@ -215,7 +218,11 @@ test("a verified Agent sees the listing in the marketplace, never the Landlord",
   expect(detail.headers()["cache-control"]).toContain("no-store");
   expect(detail.headers()["x-robots-tag"]).toContain("noindex");
   const body = await detail.text();
-  for (const marker of CONTENT.slice(0, 4)) expect(body).toContain(marker);
+  for (const marker of [CONTENT[0], CONTENT[2], CONTENT[3]]) {
+    expect(body).toContain(marker);
+  }
+  // ADR-083: the street stays hidden until the Landlord accepts this Agent.
+  expect(body).not.toContain(CONTENT[1]);
   for (const marker of IDENTITY) expect(body).not.toContain(marker);
 
   // Nowhere else, and never who the Landlord is.
@@ -233,12 +240,15 @@ test("a verified Agent sends a structured proposal through the form", async ({
 }) => {
   test.setTimeout(120_000);
   await login(page, "agent@proplink.test", PASSWORD);
-  await page.goto(`${MARKETPLACE}/${LISTING_ID}`);
+  // ADR-080: the proposal form is on its own tab.
+  await page.goto(`${MARKETPLACE}/${LISTING_ID}?tab=proposal`);
   await page.waitForLoadState("networkidle");
   await page.getByLabel("Your valuation (£)").fill("185,000");
   await page.getByLabel("Fee type").selectOption("FIXED");
   await page.getByLabel("Fixed fee in pounds").fill("2,750");
   await page.getByLabel("Contract period (months)").fill("9");
+  // ADR-092: opening the listing started a round, where the timeline is required.
+  await page.getByLabel(/Timeline to sale \(weeks\)/).fill("30");
   await page
     .getByLabel("Proposed terms")
     .fill("We manage the refurbishment, then market and sell within nine months.");

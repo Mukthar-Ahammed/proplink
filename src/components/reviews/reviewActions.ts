@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { ProjectFormState } from "@/components/projects/ProjectTermsForm";
 import { requireAdminPermission, requireUser } from "@/lib/authz";
 import type { Actor } from "@/services/projects/common";
+import { decideReviewAppeal, fileReviewAppeal } from "@/services/reviews/appeals";
 import {
   moderateReview,
   replyToReview,
@@ -121,4 +122,40 @@ export async function resolveReportAction(
     text(formData, "note"),
   );
   return finish(result, ["/admin/reviews"], "Report resolved.");
+}
+
+// ── ADR-104: one appeal per review ──────────────────────────────────────
+
+export async function appealReviewAction(
+  _previous: ProjectFormState,
+  formData: FormData,
+): Promise<ProjectFormState> {
+  const actor = await signedIn();
+  if (!actor) return SIGN_IN;
+  const result = await fileReviewAppeal(
+    actor,
+    text(formData, "reviewId"),
+    text(formData, "reason"),
+  );
+  return finish(result, ["/account/reviews"], "Appeal sent. An Admin will decide.");
+}
+
+export async function decideAppealAction(
+  _previous: ProjectFormState,
+  formData: FormData,
+): Promise<ProjectFormState> {
+  const actor = await admin();
+  if (!actor) return { kind: "error", message: "Review moderation permission required" };
+  const uphold = text(formData, "decision") === "uphold";
+  const result = await decideReviewAppeal(
+    actor,
+    text(formData, "appealId"),
+    uphold,
+    text(formData, "note"),
+  );
+  return finish(
+    result,
+    ["/admin/reviews", "/account/reviews"],
+    uphold ? "Appeal upheld." : "Appeal dismissed.",
+  );
 }

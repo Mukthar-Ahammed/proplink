@@ -88,8 +88,8 @@ and complete the mock identity check at `/verify`.
 ## Phase 3 — Subscriptions, chat authorisation, realtime messaging
 
 - [ ] **Chat end to end.** As `agent@` (subscribed, see above) send a proposal
-      on an approved listing. As Admin at `/admin/chats`, tick it and
-      "Authorise selected". As the Landlord and the Agent, open `/messages`
+      on an approved listing. The chat opens at once (ADR-089: no Admin
+      step). As the Landlord and the Agent, open `/messages`
       in two browsers and chat; the page should say "Live" (Realtime) and
       messages appear within a second. Attach a PDF. Report the chat; as Admin
       read it (give a reason) and resolve the report. As a Buyer, open the
@@ -124,6 +124,13 @@ localhost:3000/api/webhooks/stripe`, set a price as Admin, subscribe with
       investor as Lead; as the investor, accept; as Admin at
       `/admin/projects`, approve. The project shows "Open for investment" and
       the investor sees "You are this project's Lead Investor".
+- [ ] **Lead pledges first (ADR-088).** As a second interested investor, open
+      the project's Invest tab: it says "Waiting for the Lead Investor". As
+      the Lead, pledge less than 10% of the capital (refused), then 10% of the
+      capital; the second investor gets an "open for pledges" email and can now
+      pledge the rest. As the Lead, cancel: the second investor's pledge
+      stays, a third investor sees "Waiting for the Lead Investor" again, and
+      the Agent and co-investors get a "Lead withdrew their pledge" email.
 - [ ] **Admin publishes for an Agent.** At `/admin/projects` → "Publish for an
       Agent"; the project belongs to the Agent and the audit log records it.
 - [ ] **Documents before KYC.** With "Other documents" ticked on the mandate,
@@ -142,7 +149,7 @@ localhost:3000/api/webhooks/stripe`, set a price as Admin, subscribe with
       question; as the Agent answer it; another interested investor sees it
       as "An investor". As Admin hide it with a reason.
 - [ ] **Project chats.** As an interested investor press "Message the agent";
-      as Admin authorise it at `/admin/chats`; chat both ways. Withdraw
+      it opens at once (ADR-089, no Admin step); chat both ways. Withdraw
       interest: the investor loses the chat, the Agent keeps the history. As
       the Lead, message "Investor 1"; names show as roles.
 - [ ] **Landlord project view.** As the Landlord of a published listing open
@@ -359,3 +366,176 @@ Each phase adds its section here when its build is complete.
       without a photo show initials. An Investor's photo shows only to the
       Agent on one of their projects (and Admins); lead/co-investor chats
       never show photos.
+- [ ] **Short Landlord form (ADR-083, client change).** As a Landlord, open
+      List a property. Type a real postcode (e.g. LS1 1AA): the town fills
+      in and "Found: Leeds, Yorkshire and The Humber" shows. Type a house
+      number and street, pick a type, tick two condition boxes, choose an
+      outcome and press Create my listing. The next page shows a title and
+      description already written, without the street or full postcode.
+      Type the street into the description and save: it is refused with a
+      clear message. Press Rewrite the text for me, confirm, and the text is
+      replaced. Submitting needs the ownership document and the "accurate"
+      tick; photos are optional.
+- [ ] **Address on acceptance (OD-36).** As a verified Agent with no
+      proposal on an approved listing, open it in the marketplace: you see
+      the town and postcode district, not the street or full postcode, and
+      a note that the address is shared once the landlord accepts you.
+      Searching by a full postcode finds listings by district only.
+- [ ] **Site visits (ADR-084).** As a verified Agent, open an approved
+      landlord listing: the Send a proposal tab says to visit first. On the
+      Site visit tab, suggest two times (UK time, at least a day ahead,
+      08:00-19:00) and send. As the Landlord, open the listing's Visits tab,
+      pick a time, add access notes and accept (the page says the address
+      goes to that agent only). As the Agent, the tab now shows the full
+      address, time and access notes; a second Agent still sees only the
+      district. After the time, the Agent presses "I've visited" and can
+      send a proposal. As the Landlord, press "This visit didn't happen",
+      give a reason: the visit shows as disputed and a case appears in
+      Admin → Cases. As an Admin with case management, open Admin → Site
+      visits and decide it. Cancelling a confirmed visit as the Landlord
+      hides the address from the Agent again.
+- [ ] **Choosing the Solicitor (ADR-086 S3).** On a project with a
+      confirmed Lead Investor and no Solicitor, the Lead's Overview tab shows
+      "Project solicitor": choose an approved firm, answer "Yes" to a link
+      without describing it (refused), then choose with "No". The agent is
+      emailed and their Overview tab offers "I have no link" or "Raise a
+      conflict"; raise one (the Lead is emailed). As an Admin, the Solicitor
+      tab shows the choice and the conflict: inviting without a reason is
+      refused; turn the choice down with a reason (the Lead is emailed and can
+      choose again). Choose again, answer "no link", and invite: the firm is
+      pre-selected and no reason is needed. As the Solicitor, accepting
+      without ticking "no conflict" is refused; accept with a fee quote of
+      £2,500: the Lead, agent and Admin see the quote, while another
+      investor's Overview shows only the firm and SRA number.
+- [ ] **One Solicitor login across projects (ADR-086 S2).** Appoint a new
+      Solicitor to project A (invitation link), accept it and set up MFA.
+      As an Admin, appoint the same email to project B from the same firm:
+      the message says an instruction was sent (no link) and the Solicitor
+      tab shows "existing account: accepts in the app". As the Solicitor,
+      /solicitor shows the instruction; project B's address
+      (/solicitor/projects/B-id) is "not found" until you accept. Accept: both
+      projects are listed and open. Try appointing the same email from a
+      different firm (refused) and an investor's email (refused). Decline a
+      third instruction with a reason: the Admin sees it revoked. Close A as
+      an Admin: A disappears from the list and its page is not found; B still
+      works. A colleague at the same firm on another project never sees A or
+      B.
+- [ ] **Solicitor panel (ADR-086).** As an Admin with Solicitor management,
+      open Admin → Solicitor panel and add a firm with a real SRA number: it
+      shows "Needs checking". Open it, follow the SRA register link, tick the
+      check, write a note and approve. On a project's Solicitor tab the
+      invite form now lists only approved firms (with none, it links to the
+      panel). Invite a Solicitor, then suspend the firm: the invitation link
+      says approval is on hold and Re-send is refused; the firm page lists
+      the project under "Live projects need a decision", and Remove is
+      refused until the invitation is revoked. Change an approved firm's SRA
+      number: it goes back to "Needs checking". An Admin without Solicitor
+      management cannot open the panel.
+- [ ] **Agent property report (ADR-085).** After a completed visit, the
+      agent's Site visit tab shows "Write your property report". Fill in the
+      key facts, rate every part, add a works range and a valuation, upload
+      3+ photos (one from a phone, to check it shows the right way up), and
+      try typing the street in the description (refused). Press "Write the
+      description for me", check it, then Submit report. As the Landlord,
+      the listing's Agent reports tab shows it with the valuation. Choose
+      that agent, accept the mandate, publish to investors: the publish
+      form is pre-filled, and an investor's Property tab leads with the
+      report, "Verified by …", the works estimate and no valuation.
+      Download a photo and check it has no GPS location (e.g. with an EXIF
+      viewer).
+- [ ] **Solicitor fees (ADR-087).** Set `SOLICITOR_FEE_PAYMENTS_ENABLED=true`
+      in `.env.local` (mock Stripe). On a project with an accepted Solicitor:
+      as the Solicitor, "Set up card payments" then "Finish set-up (test)";
+      send an engagement fee of £300 (try £600: refused above the £500
+      limit) and try a description with a sort code (refused). As the Lead
+      Investor, the Overview tab shows the invoice; pay it through the test
+      checkout: it shows as Paid and the Works tab lists a Legal fees cost.
+      A co-investor sees no fees panel. As the Solicitor, record a deposit
+      due; as the Lead, confirm it is paid to the client account and check
+      the bank-details warning shows on both sides. As an Admin with
+      Solicitor management, refund the invoice: it shows Refunded and the
+      cost is voided. Change the limits on /admin/solicitors. With real
+      Stripe test keys (H8.2) repeat the payment with card 4242 4242 4242
+      4242 and check the transfer reaches the connected account.
+
+## Brief v3.0 — V3-0 to V3-7
+
+Added 2026-12-15 (V3-7). Use the development app with all 95 migrations
+applied. Details per phase: `docs/V3-RESUME.md` and ADR-091 to ADR-108. The
+v3.0 exit gate needs every box here ticked.
+
+**V3-0 Settings and scoring (ADR-091)**
+
+- [ ] As an Admin, open Admin → Settings → Platform. Change one weight so a
+      group no longer adds up to 100: it is refused. Save a valid change with
+      a note: a new version appears in the history.
+- [ ] Signed out, open /how-scoring-works: the weights match what you saved.
+
+**V3-1 Solicitor membership (ADR-095, ADR-096)**
+
+- [ ] Register as a Solicitor, fill in the application with documents and a
+      fee schedule, and submit. As an Admin, open Solicitor applications,
+      approve it. The Solicitor can now subscribe.
+- [ ] Start a new chat as an Agent with a Landlord: it waits for an Admin to
+      authorise it.
+
+**V3-2 Agent competition and price (ADR-092, ADR-093)**
+
+- [ ] As a Landlord, list a property. As two Agents, send offers without a
+      visit; each sees a live count, not the other's figures.
+- [ ] After the window closes (or run the hourly job), the Landlord sees the
+      score table and can shortlist up to three; only shortlisted Agents can
+      book a visit.
+- [ ] Give a valuation far from the asking price: the Landlord is offered an
+      independent valuation and the alert shows on Admin → Valuation gaps.
+- [ ] The Landlord agrees the price; the Agent cannot publish before that.
+
+**V3-3 Lead Investor competition (ADR-097)**
+
+- [ ] As two Investors, send sealed Lead proposals with a proof-of-funds
+      file. As an Admin, approve one proof and reject the other with a reason.
+- [ ] After the deadline the approved Investor is offered the lead and
+      confirms. The other sees their own score only.
+- [ ] As an Admin, change a winner with a reason on Lead competitions.
+
+**V3-4 Solicitor competition, fee, client account (ADR-098 to ADR-102)**
+
+- [ ] As two approved Solicitors, bid a fixed fee. As the Lead, raise a
+      conflict about the winner. As an Admin, appoint the winner (a reason is
+      needed because of the conflict) or exclude them.
+- [ ] The appointed Solicitor can chat with each party; a Solicitor from
+      another project cannot.
+- [ ] On the Solicitor's project page, record a source-of-funds check and a
+      payment out; an Investor sees only their own lines.
+- [ ] With `PLATFORM_FEE_ENABLED` off, settlement shows no platform fee.
+
+**V3-5 Co-Investors and reputation (ADR-103, ADR-104)**
+
+- [ ] As Co-Investors, send offers; after the round they are filled from the
+      top and the last one may be part-filled.
+- [ ] Complete a project and check each party is asked to review the others.
+      Write a review, see the AI advice as an Admin, publish it, and appeal
+      it as the person reviewed.
+- [ ] Open /leaderboards signed out: no Investor is named.
+
+**V3-6 Calls, drafting, notifications (ADR-105 to ADR-107)**
+
+- [ ] In a chat, type a phone number: a warning shows before sending, and
+      the message appears on Admin → Chats under contact details.
+- [ ] Request a call, accept it as the other person, and join inside the
+      time window (test room). Mark whether a decision was made.
+- [ ] As a project Solicitor, start an agreement draft, edit it, and try to
+      approve with the placeholder notice still in: refused. Replace the
+      wording, approve, and prepare the agreement from it: it is marked as
+      drafted with AI help.
+- [ ] On Account → Notifications, switch on notifications on this device.
+
+**V3-7 Hardening (ADR-108)**
+
+- [ ] As an Agent, Investor or Solicitor who took part in a competition,
+      open Your results: your rank and factor scores show. Ask for a review.
+- [ ] As an Admin, decide that appeal on Lead competitions; the member sees
+      the answer on Your results.
+- [ ] Read /privacy and /terms: the new sections say what the app does.
+- [ ] Repeat the main screens of V3-2 to V3-6 on a phone.
+- [ ] Read `docs/compliance/V3-LEGAL-GATES.md` and decide OD-64 to OD-66.

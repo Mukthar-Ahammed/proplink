@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// ADR-092: these tests cover listings on the earlier visit-first rules
+// (a LEGACY round). Competition rounds are in agent-competition.test.ts.
+vi.mock("@/services/landlord/agentCompetition", () => ({
+  proposalGate: vi.fn(async () => ({ ok: true, mode: "legacy" })),
+  visitGateMessage: vi.fn(async () => null),
+  chooseGateMessage: vi.fn(async () => null),
+  competitionForAgent: vi.fn(async () => null),
+}));
 vi.mock("@/lib/db", () => {
   const db = {
     agentProposal: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
@@ -20,6 +28,7 @@ vi.mock("@/lib/db", () => {
   return { db };
 });
 vi.mock("@/services/admin/audit", () => ({ writeAudit: vi.fn() }));
+vi.mock("@/services/landlord/siteVisits", () => ({ cancelOpenVisits: vi.fn() }));
 vi.mock("@/services/agents/companyGate", () => ({ agentCompanyGate: vi.fn() }));
 // OD-27: these Agents are authorised (the gate itself is tested in agent-migration tests).
 vi.mock("@/services/agents/agentMigration", () => ({
@@ -287,6 +296,12 @@ describe("the Agent's answer", () => {
     );
     expect(sendMandateEmail).toHaveBeenCalledWith(
       expect.objectContaining({ to: "owner@x.test", notice: "accepted" }),
+    );
+    // ADR-084: other agents' open visits end (and their address access with them).
+    const { cancelOpenVisits } = await import("@/services/landlord/siteVisits");
+    expect(cancelOpenVisits).toHaveBeenCalledWith(
+      offered.listingId,
+      expect.objectContaining({ exceptAgentId: AGENT.profileId }),
     );
   });
 

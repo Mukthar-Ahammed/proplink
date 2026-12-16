@@ -91,7 +91,16 @@ export async function caseAction(
       );
     case "resolve":
       return finish(
-        await resolveCase(admin, caseId, text(formData, "resolution")),
+        await resolveCase(
+          admin,
+          caseId,
+          text(formData, "resolution"),
+          text(formData, "outcome") === "UPHELD"
+            ? "UPHELD"
+            : text(formData, "outcome") === "NOT_UPHELD"
+              ? "NOT_UPHELD"
+              : null,
+        ),
         paths,
         "Resolved.",
       );

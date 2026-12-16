@@ -19,11 +19,12 @@ import { poundsToPence } from "@/services/landlord/marketplace";
 import { bad, databaseRule, type Actor } from "@/services/projects/common";
 import {
   formatPounds,
+  leadMinimumPledge,
   previewPledge,
   sharePpm,
   formatPpm,
 } from "@/services/projects/shares";
-import { isProjectSolicitor } from "@/services/projects/solicitorAccess";
+import { solicitorWorkspace } from "@/services/projects/solicitorAccess";
 
 /**
  * Pledges (Phase 4 Task 4, ADR-045; TRD INV-3, acceptance criterion 8). A
@@ -34,6 +35,13 @@ import { isProjectSolicitor } from "@/services/projects/solicitorAccess";
  * amount above what remains, so the first confirmed pledge wins and later
  * investors see the remaining amount. A retried request with the same
  * idempotency key returns the same pledge.
+ *
+ * Lead-first funding (ADR-088, OD-47): the Lead Investor pledges first, at
+ * least `LEAD_MINIMUM_SHARE_PERCENT` of the capital; co-investors pledge only
+ * while the Lead has a live pledge, and only what remains. If the Lead
+ * cancels before signing, co-investor pledges already made stay and new
+ * ones pause until the Lead pledges again. The database guard enforces the
+ * same rules.
  */
 
 export const LIVE_PLEDGE: readonly PledgeState[] = [
@@ -63,6 +71,19 @@ const keySchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,100}$/, "Reload the page and try again");
 
+/** Whether the project's Lead Investor has a live pledge (co-investors may pledge). */
+export async function leadHasCommitted(
+  projectId: string,
+  leadInvestorId: string | null,
+): Promise<boolean> {
+  if (!leadInvestorId) return false;
+  const found = await db.projectPledge.findFirst({
+    where: { projectId, investorId: leadInvestorId, status: { in: [...LIVE_PLEDGE] } },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
 /** Pledged so far (live pledges) for a project. */
 export async function pledgedTotal(projectId: string): Promise<bigint> {
   const result = await db.projectPledge.aggregate({
@@ -78,12 +99,15 @@ export type PledgeReceipt = {
   share: string;
   remainingGBP: bigint;
   repeated: boolean;
+  /** True when this new pledge is the Lead's: co-investors can now pledge. */
+  leadCommitted: boolean;
 };
 
 async function receipt(
   pledge: { id: string; amountGBP: bigint; projectId: string },
   capital: bigint,
   repeated: boolean,
+  leadCommitted = false,
 ): Promise<PledgeReceipt> {
   return {
     pledgeId: pledge.id,
@@ -91,6 +115,7 @@ async function receipt(
     share: formatPpm(sharePpm(pledge.amountGBP, capital)),
     remainingGBP: capital - (await pledgedTotal(pledge.projectId)),
     repeated,
+    leadCommitted,
   };
 }
 
@@ -123,6 +148,7 @@ export async function createPledge(
       fundingDeadline: true,
       expectedProfitGBP: true,
       status: true,
+      leadInvestorId: true,
     },
   });
 
@@ -163,13 +189,34 @@ export async function createPledge(
   if (project.fundingDeadline < new Date()) {
     return bad("The funding deadline has passed", 409);
   }
+  // ADR-088: the Lead anchors the round; co-investors wait for their pledge.
+  const isLead = project.leadInvestorId === investor.profileId;
+  // ADR-103: under a competition Lead, Co-Investors join by offer, not pledge.
+  if (!isLead) {
+    const { isCoInvestorProject } =
+      await import("@/services/projects/coInvestorCompetition");
+    if (await isCoInvestorProject(projectId)) {
+      return bad(
+        "Co-Investors join this project by making an offer in the Co-Investor round",
+        409,
+      );
+    }
+  }
+  if (!isLead && !(await leadHasCommitted(projectId, project.leadInvestorId))) {
+    return bad(
+      "The Lead Investor pledges first. You can pledge once they have committed.",
+      409,
+    );
+  }
   const amount = poundsToPence(rawAmount);
   if (amount === null) return bad("Enter the amount in pounds");
 
   const preview = previewPledge({
     pledge: amount,
     capital: project.capitalRequiredGBP,
-    minimum: project.minimumPledgeGBP,
+    minimum: isLead
+      ? leadMinimumPledge(project.capitalRequiredGBP, project.minimumPledgeGBP)
+      : project.minimumPledgeGBP,
     pledgedSoFar: await pledgedTotal(projectId),
     expectedProfit: null,
     showProjection: false,
@@ -209,6 +256,13 @@ export async function createPledge(
         409,
       );
     }
+    // The Lead cancelled while this co-investor was pledging (ADR-088).
+    if (!isLead && !(await leadHasCommitted(projectId, project.leadInvestorId))) {
+      return bad(
+        "The Lead Investor pledges first. You can pledge once they have committed.",
+        409,
+      );
+    }
     // Someone else's pledge was confirmed first: say what is left.
     const remaining = project.capitalRequiredGBP - (await pledgedTotal(projectId));
     return bad(
@@ -223,14 +277,22 @@ export async function createPledge(
     action: "PLEDGE_CREATED",
     entity: "InvestorProject",
     entityId: projectId,
-    meta: { pledgeId, amountGBP: amount.toString() },
+    meta: { pledgeId, amountGBP: amount.toString(), ...(isLead ? { lead: true } : {}) },
   });
+  if (isLead) {
+    // ADR-103: the Lead's pledge opens the Co-Investor round (best effort;
+    // the scheduled job opens it otherwise).
+    const { currentCoInvestorRound } =
+      await import("@/services/projects/coInvestorCompetition");
+    await currentCoInvestorRound(projectId).catch(() => undefined);
+  }
   return {
     ok: true,
     data: await receipt(
       { id: pledgeId, amountGBP: amount, projectId },
       project.capitalRequiredGBP,
       false,
+      isLead,
     ),
   };
 }
@@ -325,7 +387,8 @@ export async function listProjectPledges(actor: Actor, projectId: string) {
   else if (actor.role === Role.ADMIN) scope = {};
   else if (
     actor.role === Role.SOLICITOR &&
-    (await isProjectSolicitor(actor, projectId))
+    // A closed workspace still reads its pledges (Brief §4 step 14).
+    (await solicitorWorkspace(actor, projectId)) !== null
   ) {
     scope = {};
   } else return null;

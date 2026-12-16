@@ -52,9 +52,9 @@ const row = (
 export const PERMISSION_MATRIX: readonly MatrixRow[] = [
   row(
     "self_register",
-    [Role.LANDLORD, Role.INVESTOR, Role.BUYER],
+    [Role.LANDLORD, Role.INVESTOR, Role.BUYER, Role.SOLICITOR],
     1,
-    "Agents invite-only; Solicitor and Admin are Admin-created.",
+    "Agents invite-only; Admin is Admin-created; Solicitors apply and an Admin approves them (ADR-095).",
   ),
   row(
     "verify_accounts_assign_badges",

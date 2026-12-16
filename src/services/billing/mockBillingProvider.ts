@@ -116,6 +116,54 @@ export class MockBillingProvider implements BillingProvider {
     };
   }
 
+  // ── ADR-087: solicitor fees ──────────────────────────────────────────
+
+  async createPayoutAccount(input: { firmId: string }) {
+    return { accountId: `acct_mock_${input.firmId.replace(/-/g, "").slice(0, 16)}` };
+  }
+
+  /** The development set-up page (`/account/billing/mock/fee`) returns straight away. */
+  async createPayoutOnboardingLink(input: { accountId: string; returnUrl: string }) {
+    return {
+      url: `/account/billing/mock/fee?onboard=${token({
+        accountId: input.accountId,
+        returnUrl: input.returnUrl,
+      })}`,
+    };
+  }
+
+  /** Mock accounts are ready once created (there is no real set-up to finish). */
+  async getPayoutAccountStatus(accountId: string) {
+    return { payoutsEnabled: accountId.startsWith("acct_mock_") };
+  }
+
+  async createFeeCheckoutSession(input: {
+    invoiceId: string;
+    payerProfileId: string;
+    amountPence: number;
+    description: string;
+    successUrl: string;
+    cancelUrl: string;
+  }) {
+    const sessionId = `cs_mock_fee_${randomUUID()}`;
+    return {
+      sessionId,
+      url: `/account/billing/mock/fee?checkout=${token({
+        sessionId,
+        invoiceId: input.invoiceId,
+        profileId: input.payerProfileId,
+        amount: String(input.amountPence),
+        description: input.description,
+        successUrl: input.successUrl,
+        cancelUrl: input.cancelUrl,
+      })}`,
+    };
+  }
+
+  async refundFeePayment(input: { invoiceId: string }) {
+    return { refundRef: `re_mock_${input.invoiceId.replace(/-/g, "").slice(0, 16)}` };
+  }
+
   parseWebhook(rawBody: string, headers: Headers): BillingEvent {
     const signature = headers.get(MOCK_BILLING_SIGNATURE_HEADER) ?? "";
     const expected = Buffer.from(signMockBillingEvent(rawBody));

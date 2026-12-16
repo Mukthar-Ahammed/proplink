@@ -44,6 +44,29 @@ export async function eraseUser(userId: string): Promise<{ ok: boolean }> {
       await transaction.notificationPreference.deleteMany({
         where: { profileId: user.authProfile.id },
       });
+      // ADR-084: open site visits end, and the free text this member wrote
+      // on visits (as the Agent, or as the Landlord who owns the listing) goes.
+      const profileId = user.authProfile.id;
+      const involved = {
+        OR: [{ agentId: profileId }, { listing: { ownerId: profileId } }],
+      };
+      await transaction.siteVisit.updateMany({
+        where: { ...involved, status: { in: ["REQUESTED", "CONFIRMED"] } },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: new Date(),
+          cancelledBy: null,
+          responseReason: "The account was closed.",
+        },
+      });
+      await transaction.siteVisit.updateMany({
+        where: { agentId: profileId },
+        data: { agentMessage: null },
+      });
+      await transaction.siteVisit.updateMany({
+        where: { listing: { ownerId: profileId } },
+        data: { accessNotes: null },
+      });
     }
     await transaction.savedSearch.deleteMany({ where: { userId } });
     await transaction.savedProperty.deleteMany({ where: { userId } });

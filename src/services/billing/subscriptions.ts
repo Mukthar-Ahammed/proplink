@@ -28,6 +28,8 @@ import {
 import { listPlanOffers } from "@/services/billing/demoPlans";
 import { sendPaymentFailedEmail } from "@/services/email/mailer";
 import { shouldNotify } from "@/services/notifications/preferences";
+import { isApprovedSolicitor } from "@/services/solicitorMembership/membership";
+import { applySolicitorFeeEvent } from "@/services/solicitorFees/webhook";
 
 /**
  * Subscriptions (Phase 3 Task 1, ADR-042; Clarification Answers §D). Only
@@ -59,6 +61,8 @@ export function audiencesFor(role: Role): SubscriptionAudience[] {
   if (role === Role.INVESTOR) {
     return [SubscriptionAudience.LEAD_INVESTOR, SubscriptionAudience.CO_INVESTOR];
   }
+  // ADR-095 (Brief v3.0 §2, §8): Solicitors pay once their application is approved.
+  if (role === Role.SOLICITOR) return [SubscriptionAudience.SOLICITOR];
   return [];
 }
 
@@ -260,6 +264,11 @@ async function prepareCheckout(
       return bad(AGENT_AUTHORISATION_MESSAGE, 403);
     }
   }
+  if (actor.role === Role.SOLICITOR) {
+    if (!(await isApprovedSolicitor(actor.profileId))) {
+      return bad("Subscribe once PropLink has approved your application", 403);
+    }
+  }
   if (!(await consumeRateLimits("billing_checkout", checkoutLimits(actor.profileId)))) {
     return bad("Too many attempts; wait a minute", 429);
   }
@@ -427,6 +436,7 @@ export async function processBillingWebhook(
   }
 
   let notifyFailure: string | null = null;
+  let after: (() => Promise<void>) | undefined;
   try {
     const outcome = await db.$transaction(async (tx) => {
       await tx.billingWebhookEvent.create({
@@ -439,12 +449,19 @@ export async function processBillingWebhook(
       });
       const applied = await applyEvent(tx, provider.name, event);
       if (applied.notifyPaymentFailed) notifyFailure = applied.notifyPaymentFailed;
+      after = applied.after;
       return applied.result;
     });
     console.info(
       JSON.stringify({ event: "billing_webhook.processed", type: event.type, outcome }),
     );
     if (notifyFailure) await notifyPaymentFailed(notifyFailure);
+    // ADR-087: notices and any automatic refund, once the record is committed.
+    if (after) {
+      await after().catch(() =>
+        console.error(JSON.stringify({ event: "billing_webhook.after_failed" })),
+      );
+    }
     return { status: 200, result: outcome };
   } catch (error) {
     // Only a recorded event is a duplicate; any other conflict rolls back and
@@ -466,7 +483,11 @@ async function applyEvent(
   tx: Tx,
   provider: string,
   event: BillingEvent,
-): Promise<{ result: "applied" | "ignored"; notifyPaymentFailed?: string }> {
+): Promise<{
+  result: "applied" | "ignored";
+  notifyPaymentFailed?: string;
+  after?: () => Promise<void>;
+}> {
   const data = event.data;
   switch (data.kind) {
     case "checkout_completed": {
@@ -576,6 +597,10 @@ async function applyEvent(
       });
       return { result: "applied" };
     }
+    case "fee_checkout_completed":
+    case "fee_checkout_expired":
+      // ADR-087: solicitor fees, paid straight to the firm (never investments).
+      return applySolicitorFeeEvent(tx, data, event.created);
     default:
       return { result: "ignored" };
   }

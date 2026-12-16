@@ -8,13 +8,15 @@ test.describe("auth pages", () => {
       page.getByRole("heading", { name: /create your account/i }),
     ).toBeVisible();
 
-    // Public sign-up is Landlord, Investor and Buyer only (Phase 1 Task 2).
-    // Agent is invite-only; Admin, Solicitor and Advertiser are Admin-created.
-    await expect(page.getByRole("radio")).toHaveCount(3);
+    // Public sign-up is Landlord, Investor, Buyer and (ADR-095, Brief v3.0 §3)
+    // Solicitor, who applies and waits for an Admin. Agent is invite-only;
+    // Admin and Advertiser are Admin-created.
+    await expect(page.getByRole("radio")).toHaveCount(4);
+    await expect(page.getByRole("radio", { name: /solicitor/i })).toBeAttached();
     await expect(page.getByRole("radio", { name: /landlord/i })).toBeAttached();
     await expect(page.getByRole("radio", { name: /investor/i })).toBeAttached();
     await expect(page.getByRole("radio", { name: /buyer/i })).toBeAttached();
-    for (const hidden of [/agent/i, /admin/i, /solicitor/i, /advertiser/i]) {
+    for (const hidden of [/agent/i, /admin/i, /advertiser/i]) {
       await expect(page.getByRole("radio", { name: hidden })).toHaveCount(0);
     }
 

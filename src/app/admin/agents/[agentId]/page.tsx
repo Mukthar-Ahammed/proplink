@@ -137,7 +137,12 @@ export default async function AdminAgentDetailPage({
             title="Marketplace records"
             description="Every listing this Agent created."
           >
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Marketplace records"
+              tabIndex={0}
+              className="overflow-x-auto rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
               <table className="w-full text-left text-sm">
                 <thead className="text-xs text-muted uppercase">
                   <tr>

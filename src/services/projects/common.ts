@@ -5,8 +5,14 @@ import { InvestorProjectStatus, Role } from "@/generated/prisma/enums";
 
 // Re-exported so project pages need not import the Landlord service (boundary
 // test, Phase 2 Task 4).
-export { formatPence } from "@/services/landlord/marketplace";
+// ADR-087: the solicitor fees service also reads these through here.
+export {
+  formatPence,
+  notifyProfile,
+  poundsToPence,
+} from "@/services/landlord/marketplace";
 export { announceSafely } from "@/services/landlord/announcements";
+export type { ServiceResult } from "@/services/landlord/listings";
 
 /**
  * Shared pieces of the Phase 4 project services (ADR-044 to ADR-048).

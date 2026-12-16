@@ -1,3 +1,4 @@
+import { AchievementsPanel } from "@/components/reputation/AchievementsPanel";
 import { SubscriptionBanner } from "@/components/billing/SubscriptionGate";
 import { AdSlot } from "@/components/ads/AdSlot";
 import Link from "next/link";
@@ -283,6 +284,9 @@ export default async function AgentHomePage() {
         </div>
       </section>
 
+      {/* ADR-104 (Brief §5): achievements from system data. */}
+      <AchievementsPanel profileId={user.authUserId} role="AGENT" />
+
       {/* Phase 6 (ADR-060): one designated sponsored slot; nothing renders without a live ad. */}
       <AdSlot slot="AGENT_DASHBOARD" />
     </div>
@@ -309,11 +313,12 @@ function AttentionItem({
 }) {
   return (
     <li
-      role="status"
       data-testid={testId}
       className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="flex items-start gap-3">
+      {/* The status role sits inside the item: on the <li> itself it replaced
+          the list-item role and left the list with no items (axe "list"). */}
+      <div role="status" className="flex items-start gap-3">
         <AlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
         <div>
           <p className="font-semibold text-primary">{title}</p>

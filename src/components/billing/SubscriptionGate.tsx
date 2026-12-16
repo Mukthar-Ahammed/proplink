@@ -110,7 +110,7 @@ export async function SubscriptionBanner({ autoOpen = false }: { autoOpen?: bool
         <p className="mt-1 text-sm text-muted">
           {lapsed
             ? "Your chats are read-only until you renew. Everything else keeps working."
-            : "Browsing is free. Chatting needs a monthly or yearly subscription, plus PropLink's authorisation for each chat."}
+            : "Browsing is free. Chatting needs a monthly or yearly subscription."}
         </p>
       </div>
       <div className="shrink-0">

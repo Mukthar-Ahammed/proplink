@@ -198,24 +198,24 @@ model User {
   active         Boolean   @default(true)
   createdAt      DateTime  @default(now())
 
-  agentProfiles     AgentProfile[]
-  pledges           SyndicatePledge[]
-  enquiries         Enquiry[]
-  savedProperties   SavedProperty[]
-  savedSearches     SavedSearch[]
-  savedSearchAlerts SavedSearchAlert[]
-  appraisals        Appraisal[]
-  subscription      Subscription?
-  offers            Offer[]
+  agentProfiles      AgentProfile[]
+  pledges            SyndicatePledge[]
+  enquiries          Enquiry[]
+  savedProperties    SavedProperty[]
+  savedSearches      SavedSearch[]
+  savedSearchAlerts  SavedSearchAlert[]
+  appraisals         Appraisal[]
+  subscription       Subscription?
+  offers             Offer[]
   viewings           Viewing[]
-  sentMessages      ChatMessage[]     @relation("SentMessages")
-  receivedMessages  ChatMessage[]     @relation("ReceivedMessages")
-  kycRecords        KycRecord[]
-  kycSubmissions    KycSubmission[]
-  auditLogs         AuditLog[]
-  ledgerEntries     LedgerEntry[]
+  sentMessages       ChatMessage[]       @relation("SentMessages")
+  receivedMessages   ChatMessage[]       @relation("ReceivedMessages")
+  kycRecords         KycRecord[]
+  kycSubmissions     KycSubmission[]
+  auditLogs          AuditLog[]
+  ledgerEntries      LedgerEntry[]
   verificationTokens VerificationToken[]
-  authProfile       Profile?
+  authProfile        Profile?
 
   flipperOpportunities FlipperOpportunity[]
   flipperOffers        FlipperOffer[]
@@ -227,113 +227,160 @@ model User {
 /// Supabase Auth extension row. The UUID primary key is also a database-level
 /// foreign key to auth.users(id), created in the raw SQL migration.
 model Profile {
-  id             String    @id @db.Uuid
-  legacyUserId   String?   @unique
-  role           Role      @default(BUYER)
-  investorType   InvestorType?
-  name           String?
-  kycStatus      KycStatus @default(NOT_STARTED)
-  complianceCode String?
-  avatarUrl      String?
-  gdprConsentAt  DateTime?
-  active         Boolean   @default(true)
+  id                String        @id @db.Uuid
+  legacyUserId      String?       @unique
+  role              Role          @default(BUYER)
+  investorType      InvestorType?
+  name              String?
+  kycStatus         KycStatus     @default(NOT_STARTED)
+  complianceCode    String?
+  avatarUrl         String?
+  gdprConsentAt     DateTime?
+  active            Boolean       @default(true)
   /// Phase 1 Task 9 (ADR-028): sessions signed in before this are refused.
   sessionsRevokedAt DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
-  legacyUser User? @relation(fields: [legacyUserId], references: [id], onDelete: SetNull)
-  investorCapabilities InvestorCapabilityGrant[]
-  agentInvitesCreated  AgentInvite[]             @relation("AgentInviteCreator")
-  agentInvitesAccepted AgentInvite[]             @relation("AgentInviteAccepted")
-  announcements        Announcement[]
-  reviewsWritten       Review[]                  @relation("ReviewReviewer")
-  reviewsReceived      Review[]                  @relation("ReviewSubject")
-  reviewsModerated     Review[]                  @relation("ReviewModerator")
-  reviewReports        ReviewReport[]            @relation("ReviewReporter")
-  reviewReportsResolved ReviewReport[]           @relation("ReviewReportResolver")
-  trackRecordSettings   TrackRecordSettings[]     @relation("TrackRecordSettingsEditor")
-  adminGrants           AdminPermissionGrant[]    @relation("AdminGrantHolder")
-  adminGrantRequestsFor AdminGrantRequest[]       @relation("AdminGrantTarget")
-  adminGrantRequestsBy  AdminGrantRequest[]       @relation("AdminGrantRequester")
-  adminGrantDecisions   AdminGrantRequest[]       @relation("AdminGrantDecider")
-  casesAssigned         Case[]                    @relation("CaseAssignee")
-  casesOpened           Case[]                    @relation("CaseOpener")
-  casesResolved         Case[]                    @relation("CaseResolver")
-  caseNotes             CaseNote[]                @relation("CaseNoteAuthor")
-  caseEvidence          CaseEvidence[]            @relation("CaseEvidenceAdder")
-  dataExportsAbout      DataExportRequest[]       @relation("DataExportSubject")
-  dataExportsRequested  DataExportRequest[]       @relation("DataExportRequester")
-  dataExportsDecided    DataExportRequest[]       @relation("DataExportDecider")
-  adApplicationsDecided AdvertiserApplication[]   @relation("AdApplicationDecider")
-  advertisersCreated    Advertiser[]              @relation("AdvertiserCreator")
-  adCampaignsApproved   AdCampaign[]              @relation("AdCampaignApprover")
-  adCampaignsCreated    AdCampaign[]              @relation("AdCampaignCreator")
-  companyCheck         AgentCompanyCheck?        @relation("AgentCompanyCheckProfile")
-  companyOverrides     AgentCompanyCheck[]       @relation("AgentCompanyCheckOverrider")
-  agentMigration       AgentMigration?           @relation("AgentMigrationProfile")
-  migrationsNotified   AgentMigration[]          @relation("AgentMigrationNotifier")
-  migrationsAuthorised AgentMigration[]          @relation("AgentMigrationAuthoriser")
-  kycApplicant         KycApplicant?             @relation("KycApplicantProfile")
-  verificationBadge    VerificationBadge?        @relation("VerificationBadgeProfile")
-  badgesAwarded        VerificationBadge[]       @relation("VerificationBadgeAwarder")
-  notificationPrefs    NotificationPreference[]  @relation("NotificationPreferenceProfile")
-  mfaRecoveryCodes     MfaRecoveryCode[]         @relation("MfaRecoveryCodeProfile")
-  mfaRecoverySessions  MfaRecoverySession[]      @relation("MfaRecoverySessionProfile")
-  uploadedFiles        UploadedFile[]            @relation("UploadedFileOwner")
-  userProfile          UserProfile?              @relation("UserProfileProfile")
-  landlordListings     LandlordListing[]         @relation("LandlordListingOwner")
-  landlordListingsMade LandlordListing[]         @relation("LandlordListingCreator")
-  aiUsage              AiUsage[]                 @relation("AiUsageProfile")
-  landlordListingsHeld LandlordListing[]         @relation("LandlordListingClaimer")
-  listingReviewsMade   LandlordListingReview[]   @relation("LandlordListingReviewer")
-  agentProposals       AgentProposal[]           @relation("AgentProposalAgent")
-  proposalQuestions    AgentProposalQuestion[]   @relation("AgentProposalQuestionAsker")
-  mandatesHeld         Mandate[]                 @relation("MandateAgent")
-  mandatesEnded        Mandate[]                 @relation("MandateTerminator")
-  disclosuresSet       MandateDisclosure[]       @relation("MandateDisclosureEditor")
-  notificationsSent    NotificationDelivery[]    @relation("NotificationDeliveryProfile")
-  plansCreated         SubscriptionPlan[]        @relation("SubscriptionPlanCreator")
-  billingCustomer      BillingCustomer?          @relation("BillingCustomerProfile")
-  billingSubscriptions BillingSubscription[]     @relation("SubscriptionProfile")
-  chatThreadsAsA       ChatThread[]              @relation("ChatThreadParticipantA")
-  chatThreadsAsB       ChatThread[]              @relation("ChatThreadParticipantB")
-  chatAuthorizations   ChatAuthorization[]       @relation("ChatAuthorizationActor")
-  chatMessagesSent     ChatThreadMessage[]       @relation("ChatThreadMessageSender")
-  chatReportsMade      ChatReport[]              @relation("ChatReportReporter")
-  chatReportsResolved  ChatReport[]              @relation("ChatReportResolver")
-  projectsAsAgent      InvestorProject[]         @relation("InvestorProjectAgent")
-  projectsAsLead       InvestorProject[]         @relation("InvestorProjectLead")
-  projectsPublished    InvestorProject[]         @relation("InvestorProjectPublisher")
-  projectInterests     ProjectInterest[]         @relation("ProjectInterestInvestor")
-  leadNominations      ProjectLeadNomination[]   @relation("LeadNominationInvestor")
-  leadNominationsMade  ProjectLeadNomination[]   @relation("LeadNominationNominator")
-  leadNominationsDecided ProjectLeadNomination[] @relation("LeadNominationDecider")
-  projectPledges       ProjectPledge[]           @relation("ProjectPledgeInvestor")
-  projectFavourites    ProjectFavourite[]        @relation("ProjectFavouriteInvestor")
-  projectQuestions     ProjectQuestion[]         @relation("ProjectQuestionAsker")
-  projectAnswers       ProjectQuestion[]         @relation("ProjectQuestionAnswerer")
-  projectQuestionsHidden ProjectQuestion[]       @relation("ProjectQuestionModerator")
-  solicitorAppointment ProjectSolicitor?         @relation("ProjectSolicitorProfile")
-  solicitorsInvited    ProjectSolicitor[]        @relation("ProjectSolicitorInviter")
-  solicitorsEnded      ProjectSolicitor[]        @relation("ProjectSolicitorEnder")
-  agreementsPrepared   ProjectAgreement[]        @relation("ProjectAgreementCreator")
-  agreementParties     AgreementParty[]          @relation("AgreementPartyProfile")
-  fundStatusesRecorded ProjectFundStatus[]       @relation("ProjectFundStatusRecorder")
-  costsRecorded        ProjectCost[]             @relation("ProjectCostRecorder")
-  costsVoided          ProjectCost[]             @relation("ProjectCostVoider")
-  milestonesCreated    ProjectMilestone[]        @relation("ProjectMilestoneCreator")
-  projectUpdates       ProjectUpdate[]           @relation("ProjectUpdateAuthor")
-  changesRecorded      ProjectChange[]           @relation("ProjectChangeRecorder")
-  changesDecided       ProjectChange[]           @relation("ProjectChangeDecider")
-  salesRecorded        ProjectSale[]             @relation("ProjectSaleRecorder")
-  salesConfirmed       ProjectSale[]             @relation("ProjectSaleConfirmer")
-  ledgerEntries        DistributionLedgerEntry[] @relation("LedgerEntryParty")
-  ledgerEntriesMade    DistributionLedgerEntry[] @relation("LedgerEntryActor")
-  correctionsProposed  LedgerCorrection[]        @relation("LedgerCorrectionProposer")
-  correctionsDecided   LedgerCorrection[]        @relation("LedgerCorrectionDecider")
-  projectDecisions     ProjectDecision[]         @relation("ProjectDecisionMaker")
-  retailListingsMade   ProjectRetailListing[]    @relation("ProjectRetailListingCreator")
+  legacyUser                User?                       @relation(fields: [legacyUserId], references: [id], onDelete: SetNull)
+  investorCapabilities      InvestorCapabilityGrant[]
+  agentInvitesCreated       AgentInvite[]               @relation("AgentInviteCreator")
+  agentInvitesAccepted      AgentInvite[]               @relation("AgentInviteAccepted")
+  announcements             Announcement[]
+  reviewsWritten            Review[]                    @relation("ReviewReviewer")
+  reviewsReceived           Review[]                    @relation("ReviewSubject")
+  reviewsModerated          Review[]                    @relation("ReviewModerator")
+  reviewReports             ReviewReport[]              @relation("ReviewReporter")
+  reviewReportsResolved     ReviewReport[]              @relation("ReviewReportResolver")
+  trackRecordSettings       TrackRecordSettings[]       @relation("TrackRecordSettingsEditor")
+  adminGrants               AdminPermissionGrant[]      @relation("AdminGrantHolder")
+  adminGrantRequestsFor     AdminGrantRequest[]         @relation("AdminGrantTarget")
+  adminGrantRequestsBy      AdminGrantRequest[]         @relation("AdminGrantRequester")
+  adminGrantDecisions       AdminGrantRequest[]         @relation("AdminGrantDecider")
+  casesAssigned             Case[]                      @relation("CaseAssignee")
+  casesOpened               Case[]                      @relation("CaseOpener")
+  casesResolved             Case[]                      @relation("CaseResolver")
+  caseNotes                 CaseNote[]                  @relation("CaseNoteAuthor")
+  caseEvidence              CaseEvidence[]              @relation("CaseEvidenceAdder")
+  dataExportsAbout          DataExportRequest[]         @relation("DataExportSubject")
+  dataExportsRequested      DataExportRequest[]         @relation("DataExportRequester")
+  dataExportsDecided        DataExportRequest[]         @relation("DataExportDecider")
+  adApplicationsDecided     AdvertiserApplication[]     @relation("AdApplicationDecider")
+  advertisersCreated        Advertiser[]                @relation("AdvertiserCreator")
+  adCampaignsApproved       AdCampaign[]                @relation("AdCampaignApprover")
+  adCampaignsCreated        AdCampaign[]                @relation("AdCampaignCreator")
+  companyCheck              AgentCompanyCheck?          @relation("AgentCompanyCheckProfile")
+  companyOverrides          AgentCompanyCheck[]         @relation("AgentCompanyCheckOverrider")
+  agentMigration            AgentMigration?             @relation("AgentMigrationProfile")
+  migrationsNotified        AgentMigration[]            @relation("AgentMigrationNotifier")
+  migrationsAuthorised      AgentMigration[]            @relation("AgentMigrationAuthoriser")
+  kycApplicant              KycApplicant?               @relation("KycApplicantProfile")
+  verificationBadge         VerificationBadge?          @relation("VerificationBadgeProfile")
+  badgesAwarded             VerificationBadge[]         @relation("VerificationBadgeAwarder")
+  notificationPrefs         NotificationPreference[]    @relation("NotificationPreferenceProfile")
+  mfaRecoveryCodes          MfaRecoveryCode[]           @relation("MfaRecoveryCodeProfile")
+  mfaRecoverySessions       MfaRecoverySession[]        @relation("MfaRecoverySessionProfile")
+  uploadedFiles             UploadedFile[]              @relation("UploadedFileOwner")
+  userProfile               UserProfile?                @relation("UserProfileProfile")
+  landlordListings          LandlordListing[]           @relation("LandlordListingOwner")
+  siteVisits                SiteVisit[]                 @relation("SiteVisitAgent")
+  siteVisitsCancelled       SiteVisit[]                 @relation("SiteVisitCanceller")
+  siteVisitsResolved        SiteVisit[]                 @relation("SiteVisitResolver")
+  agentReports              AgentPropertyReport[]       @relation("AgentPropertyReportAgent")
+  landlordListingsMade      LandlordListing[]           @relation("LandlordListingCreator")
+  aiUsage                   AiUsage[]                   @relation("AiUsageProfile")
+  landlordListingsHeld      LandlordListing[]           @relation("LandlordListingClaimer")
+  listingReviewsMade        LandlordListingReview[]     @relation("LandlordListingReviewer")
+  agentProposals            AgentProposal[]             @relation("AgentProposalAgent")
+  proposalQuestions         AgentProposalQuestion[]     @relation("AgentProposalQuestionAsker")
+  mandatesHeld              Mandate[]                   @relation("MandateAgent")
+  mandatesEnded             Mandate[]                   @relation("MandateTerminator")
+  disclosuresSet            MandateDisclosure[]         @relation("MandateDisclosureEditor")
+  notificationsSent         NotificationDelivery[]      @relation("NotificationDeliveryProfile")
+  plansCreated              SubscriptionPlan[]          @relation("SubscriptionPlanCreator")
+  billingCustomer           BillingCustomer?            @relation("BillingCustomerProfile")
+  billingSubscriptions      BillingSubscription[]       @relation("SubscriptionProfile")
+  chatThreadsAsA            ChatThread[]                @relation("ChatThreadParticipantA")
+  chatThreadsAsB            ChatThread[]                @relation("ChatThreadParticipantB")
+  chatAuthorizations        ChatAuthorization[]         @relation("ChatAuthorizationActor")
+  chatMessagesSent          ChatThreadMessage[]         @relation("ChatThreadMessageSender")
+  chatReportsMade           ChatReport[]                @relation("ChatReportReporter")
+  chatCallsRequested        ChatCall[]                  @relation("ChatCallRequester")
+  chatCallsProposed         ChatCall[]                  @relation("ChatCallProposer")
+  chatCallDecisions         ChatCall[]                  @relation("ChatCallDecisionMarker")
+  chatContactFlags          ChatContactFlag[]           @relation("ChatContactFlagSender")
+  chatReportsResolved       ChatReport[]                @relation("ChatReportResolver")
+  projectsAsAgent           InvestorProject[]           @relation("InvestorProjectAgent")
+  projectsAsLead            InvestorProject[]           @relation("InvestorProjectLead")
+  projectsPublished         InvestorProject[]           @relation("InvestorProjectPublisher")
+  projectInterests          ProjectInterest[]           @relation("ProjectInterestInvestor")
+  leadNominations           ProjectLeadNomination[]     @relation("LeadNominationInvestor")
+  leadNominationsMade       ProjectLeadNomination[]     @relation("LeadNominationNominator")
+  leadNominationsDecided    ProjectLeadNomination[]     @relation("LeadNominationDecider")
+  projectPledges            ProjectPledge[]             @relation("ProjectPledgeInvestor")
+  projectFavourites         ProjectFavourite[]          @relation("ProjectFavouriteInvestor")
+  projectQuestions          ProjectQuestion[]           @relation("ProjectQuestionAsker")
+  projectAnswers            ProjectQuestion[]           @relation("ProjectQuestionAnswerer")
+  projectQuestionsHidden    ProjectQuestion[]           @relation("ProjectQuestionModerator")
+  solicitorAppointments     ProjectSolicitor[]          @relation("ProjectSolicitorProfile")
+  solicitorsInvited         ProjectSolicitor[]          @relation("ProjectSolicitorInviter")
+  solicitorsEnded           ProjectSolicitor[]          @relation("ProjectSolicitorEnder")
+  solicitorFirmsAdded       SolicitorFirm[]             @relation("SolicitorFirmCreator")
+  solicitorFirmsChecked     SolicitorFirm[]             @relation("SolicitorFirmChecker")
+  solicitorFirmsChanged     SolicitorFirm[]             @relation("SolicitorFirmStatusChanger")
+  solicitorNominationsAsked SolicitorNomination[]       @relation("SolicitorNominationRequester")
+  solicitorNominationsEnded SolicitorNomination[]       @relation("SolicitorNominationWithdrawer")
+  solicitorChoicesMade      SolicitorSelection[]        @relation("SolicitorSelectionProposer")
+  solicitorChoicesAnswered  SolicitorSelection[]        @relation("SolicitorSelectionAgent")
+  solicitorChoicesDecided   SolicitorSelection[]        @relation("SolicitorSelectionDecider")
+  solicitorInvoicesIssued   SolicitorInvoice[]          @relation("SolicitorInvoiceIssuer")
+  solicitorInvoicesPaid     SolicitorInvoice[]          @relation("SolicitorInvoicePayer")
+  solicitorInvoicesVoided   SolicitorInvoice[]          @relation("SolicitorInvoiceVoider")
+  solicitorInvoicesRefunded SolicitorInvoice[]          @relation("SolicitorInvoiceRefunder")
+  legalPaymentsRecorded     ProjectLegalPayment[]       @relation("ProjectLegalPaymentRecorder")
+  legalPaymentsConfirmed    ProjectLegalPayment[]       @relation("ProjectLegalPaymentConfirmer")
+  legalPaymentsCancelled    ProjectLegalPayment[]       @relation("ProjectLegalPaymentCanceller")
+  solicitorFeeSettings      SolicitorFeeSettings[]
+  agreementsPrepared        ProjectAgreement[]          @relation("ProjectAgreementCreator")
+  agreementDraftsWritten    AgreementDraft[]
+  pushSubscriptions         PushSubscription[]
+  agreementParties          AgreementParty[]            @relation("AgreementPartyProfile")
+  fundStatusesRecorded      ProjectFundStatus[]         @relation("ProjectFundStatusRecorder")
+  sourceOfFundsRecorded     ProjectSourceOfFundsCheck[] @relation("SourceOfFundsRecorder")
+  coInvestorOffers          CoInvestorOffer[]           @relation("CoInvestorOfferInvestor")
+  reviewAppeals             ReviewAppeal[]              @relation("ReviewAppellant")
+  reviewAppealsDecided      ReviewAppeal[]              @relation("ReviewAppealDecider")
+  badges                    MemberBadge[]
+  clientPaymentsReceived    ProjectClientPayment[]      @relation("ClientPaymentPayee")
+  clientPaymentsRecorded    ProjectClientPayment[]      @relation("ClientPaymentRecorder")
+  clientPaymentsVoided      ProjectClientPayment[]      @relation("ClientPaymentVoider")
+  costsRecorded             ProjectCost[]               @relation("ProjectCostRecorder")
+  costsVoided               ProjectCost[]               @relation("ProjectCostVoider")
+  milestonesCreated         ProjectMilestone[]          @relation("ProjectMilestoneCreator")
+  projectUpdates            ProjectUpdate[]             @relation("ProjectUpdateAuthor")
+  changesRecorded           ProjectChange[]             @relation("ProjectChangeRecorder")
+  changesDecided            ProjectChange[]             @relation("ProjectChangeDecider")
+  salesRecorded             ProjectSale[]               @relation("ProjectSaleRecorder")
+  salesConfirmed            ProjectSale[]               @relation("ProjectSaleConfirmer")
+  ledgerEntries             DistributionLedgerEntry[]   @relation("LedgerEntryParty")
+  ledgerEntriesMade         DistributionLedgerEntry[]   @relation("LedgerEntryActor")
+  correctionsProposed       LedgerCorrection[]          @relation("LedgerCorrectionProposer")
+  correctionsDecided        LedgerCorrection[]          @relation("LedgerCorrectionDecider")
+  projectDecisions          ProjectDecision[]           @relation("ProjectDecisionMaker")
+  retailListingsMade        ProjectRetailListing[]      @relation("ProjectRetailListingCreator")
+
+  solicitorApplication         SolicitorApplication?          @relation("SolicitorApplicant")
+  solicitorApplicationsDecided SolicitorApplication[]         @relation("SolicitorApplicationDecider")
+  solicitorDocumentsUploaded   SolicitorApplicationDocument[] @relation("SolicitorDocumentUploader")
+  solicitorFeeSchedules        SolicitorFeeSchedule[]         @relation("SolicitorFeeScheduleOwner")
+  solicitorFeeSchedulesDecided SolicitorFeeSchedule[]         @relation("SolicitorFeeScheduleDecider")
+  solicitorSupportMessages     SolicitorSupportMessage[]      @relation("SolicitorSupportAuthor")
+  chatThreadsOpened            ChatThread[]                   @relation("ChatThreadOpener")
+  leadProposals                LeadProposal[]                 @relation("LeadProposalInvestor")
+  leadProofsDecided            LeadProposal[]                 @relation("LeadProposalProofDecider")
+  platformFeesRecorded         ProjectPlatformFee[]           @relation("PlatformFeeRecorder")
+  solicitorBids                SolicitorBid[]                 @relation("SolicitorBidder")
+  solicitorBidConflicts        SolicitorBid[]                 @relation("SolicitorBidConflictRaiser")
 
   @@map("profiles")
 }
@@ -355,13 +402,13 @@ model InvestorCapabilityGrant {
 }
 
 model VerificationToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  token     String   @unique
+  token     String    @unique
   purpose   String // EMAIL_VERIFY | PASSWORD_RESET
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -387,25 +434,25 @@ model AgentProfile {
 }
 
 model Property {
-  id             String         @id @default(cuid())
-  agentProfileId String?
-  listingSource  ListingSource  @default(AGENT)
-  title          String
-  description    String
-  status         PropertyStatus @default(DRAFT)
-  addressLine1   String
-  city           String
-  region         String
-  postcode       String
+  id                    String                                @id @default(cuid())
+  agentProfileId        String?
+  listingSource         ListingSource                         @default(AGENT)
+  title                 String
+  description           String
+  status                PropertyStatus                        @default(DRAFT)
+  addressLine1          String
+  city                  String
+  region                String
+  postcode              String
   /// PostGIS point; set via raw SQL from lat/lng. GIST-indexed in migration.
-  location       Unsupported("geography(Point,4326)")?
-  propertyType   PropertyType
-  bedrooms       Int            @default(0)
-  askingPriceGBP Int // pence
-  targetRoiPct   Float?
-  epcRating      EpcRating?
-  epcCertUrl     String?
-  floorPlanUrl   String?
+  location              Unsupported("geography(Point,4326)")?
+  propertyType          PropertyType
+  bedrooms              Int                                   @default(0)
+  askingPriceGBP        Int // pence
+  targetRoiPct          Float?
+  epcRating             EpcRating?
+  epcCertUrl            String?
+  floorPlanUrl          String?
   /// Agent's confirmation (Task 2.2 wizard step 3) that the seller has been
   /// advised the asking price may be revised after survey findings, and that
   /// any change will be disclosed to buyers before offers are accepted.
@@ -415,31 +462,31 @@ model Property {
   /// `POST /api/listings/[id]/view`; the owning agent's and admins' own views
   /// are never counted. Saves are not denormalised here — they are counted
   /// live from `SavedProperty`, which has no equivalent double-count problem.
-  viewCount      Int            @default(0)
+  viewCount             Int                                   @default(0)
   /// Maintained by trigger in migration; GIN-indexed.
-  searchVector   Unsupported("tsvector")?
-  createdAt      DateTime       @default(now())
+  searchVector          Unsupported("tsvector")?
+  createdAt             DateTime                              @default(now())
   /// Set by `transitionStatus` whenever a listing moves to PENDING_REVIEW —
   /// distinct from `createdAt` because a resubmission after a Task 2.3
   /// rejection must show the *new* submission date in the moderation queue.
-  submittedAt    DateTime?
-  publishedAt    DateTime?
+  submittedAt           DateTime?
+  publishedAt           DateTime?
   /// Admin's reason (Task 2.3 moderation) for the most recent reject back to
   /// DRAFT; cleared on approval. Null until a listing has been rejected once.
-  rejectionReason String?
+  rejectionReason       String?
 
-  agentProfile      AgentProfile?         @relation(fields: [agentProfileId], references: [id])
-  resaleFor         FlipperResale?        @relation("ResaleProperty")
-  distressTags      PropertyDistressTag[]
-  images            PropertyImage[]
-  syndicateProjects SyndicateProject[]
-  enquiries         Enquiry[]
-  savedBy           SavedProperty[]
-  successFees       SuccessFee[]
-  offers            Offer[]
-  deals             Deal[]
-  viewings          Viewing[]
-  chatMessages      ChatMessage[]
+  agentProfile         AgentProfile?         @relation(fields: [agentProfileId], references: [id])
+  resaleFor            FlipperResale?        @relation("ResaleProperty")
+  distressTags         PropertyDistressTag[]
+  images               PropertyImage[]
+  syndicateProjects    SyndicateProject[]
+  enquiries            Enquiry[]
+  savedBy              SavedProperty[]
+  successFees          SuccessFee[]
+  offers               Offer[]
+  deals                Deal[]
+  viewings             Viewing[]
+  chatMessages         ChatMessage[]
   flipperOpportunities FlipperOpportunity[]
   flipperOffers        FlipperOffer[]
   flipperAcquisitions  FlipperAcquisition[]
@@ -576,11 +623,11 @@ model SavedProperty {
 }
 
 model SavedSearch {
-  id            String  @id @default(cuid())
+  id            String    @id @default(cuid())
   userId        String
   name          String
   paramsJson    Json
-  alertsEnabled Boolean @default(false)
+  alertsEnabled Boolean   @default(false)
   lastAlertAt   DateTime?
   /// Phase 5 Task 3 (ADR-056): unsubscribe links carry this random token.
   alertToken    String?   @unique
@@ -650,19 +697,19 @@ model SuccessFee {
 }
 
 model Offer {
-  id          String      @id @default(cuid())
-  propertyId  String
-  buyerUserId String
-  amountGBP   Int // pence
-  status      OfferStatus @default(SUBMITTED)
-  createdAt   DateTime    @default(now())
+  id               String      @id @default(cuid())
+  propertyId       String
+  buyerUserId      String
+  amountGBP        Int // pence
+  status           OfferStatus @default(SUBMITTED)
+  createdAt        DateTime    @default(now())
   /// Phase 5 (ADR-053): the Agent's counter-offer, and when it lapses.
   counterAmountGBP Int?
-  expiresAt   DateTime?
-  updatedAt   DateTime    @default(now()) @updatedAt
+  expiresAt        DateTime?
+  updatedAt        DateTime    @default(now()) @updatedAt
 
-  property Property @relation(fields: [propertyId], references: [id])
-  buyer    User     @relation(fields: [buyerUserId], references: [id])
+  property Property     @relation(fields: [propertyId], references: [id])
+  buyer    User         @relation(fields: [buyerUserId], references: [id])
   deals    Deal[]
   events   OfferEvent[]
 
@@ -694,8 +741,8 @@ model Viewing {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @default(now()) @updatedAt
 
-  property Property @relation(fields: [propertyId], references: [id])
-  buyer    User     @relation(fields: [buyerUserId], references: [id])
+  property Property       @relation(fields: [propertyId], references: [id])
+  buyer    User           @relation(fields: [buyerUserId], references: [id])
   events   ViewingEvent[]
 
   @@index([propertyId])
@@ -769,12 +816,12 @@ model KycRecord {
 /// APPROVED | REJECTED (Admin in Phase 5).
 /// Financial KYC gating reads profiles.kycStatus, NOT this table.
 model KycSubmission {
-  id          String               @id @default(cuid())
-  userId      String
-  status      KycSubmissionStatus  @default(DRAFT)
+  id               String              @id @default(cuid())
+  userId           String
+  status           KycSubmissionStatus @default(DRAFT)
   /// Investor's own declaration text — free form, required on submit.
-  declaration String?
-  submittedAt DateTime?
+  declaration      String?
+  submittedAt      DateTime?
   reviewedAt       DateTime?
   reviewedByUserId String?
   /// Safe rejection reason visible to the Investor (Phase 5).
@@ -783,8 +830,8 @@ model KycSubmission {
   internalNotes    String?
   /// Admin rejection reason legacy notes.
   reviewNotes      String?
-  createdAt        DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
 
   user      User          @relation(fields: [userId], references: [id])
   documents KycDocument[]
@@ -871,9 +918,9 @@ model FlipperOpportunity {
   createdAt      DateTime                 @default(now())
   updatedAt      DateTime                 @updatedAt
 
-  investor User     @relation(fields: [investorUserId], references: [id])
-  property Property @relation(fields: [propertyId], references: [id])
-  offers   FlipperOffer[]
+  investor     User                 @relation(fields: [investorUserId], references: [id])
+  property     Property             @relation(fields: [propertyId], references: [id])
+  offers       FlipperOffer[]
   acquisitions FlipperAcquisition[]
 
   @@unique([investorUserId, propertyId])
@@ -884,7 +931,7 @@ model FlipperOpportunity {
 /// Phase 6: Property Flipper acquisition offer.
 model FlipperOffer {
   id             String             @id @default(cuid())
-  opportunityId String
+  opportunityId  String
   investorUserId String
   propertyId     String
   amountGBP      Int // pence
@@ -895,9 +942,9 @@ model FlipperOffer {
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
 
-  opportunity FlipperOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
-  investor    User               @relation(fields: [investorUserId], references: [id])
-  property    Property           @relation(fields: [propertyId], references: [id])
+  opportunity  FlipperOpportunity   @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  investor     User                 @relation(fields: [investorUserId], references: [id])
+  property     Property             @relation(fields: [propertyId], references: [id])
   acquisitions FlipperAcquisition[]
 
   @@index([opportunityId])
@@ -907,17 +954,17 @@ model FlipperOffer {
 
 /// Phase 6: Confirmed Flipper acquisition opportunity (handoff to Phase 7 Refurbishment).
 model FlipperAcquisition {
-  id             String                   @id @default(cuid())
-  offerId        String                   @unique
-  opportunityId String
-  investorUserId String
-  propertyId     String
-  agreedPriceGBP Int // pence
-  status         FlipperAcquisitionStatus @default(PENDING_COMPLETION)
-  completedAt    DateTime?
+  id                String                   @id @default(cuid())
+  offerId           String                   @unique
+  opportunityId     String
+  investorUserId    String
+  propertyId        String
+  agreedPriceGBP    Int // pence
+  status            FlipperAcquisitionStatus @default(PENDING_COMPLETION)
+  completedAt       DateTime?
   completedByUserId String?
-  createdAt      DateTime                 @default(now())
-  updatedAt      DateTime                 @updatedAt
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
 
   offer       FlipperOffer       @relation(fields: [offerId], references: [id])
   opportunity FlipperOpportunity @relation(fields: [opportunityId], references: [id])
@@ -1027,8 +1074,8 @@ enum FlipperResaleStatus {
 /// All financial figures labelled *Estimated* are non-guaranteed and advisory only.
 /// Investor cannot transition to APPROVED directly; only Admin can.
 model FlipperResale {
-  id             String              @id @default(cuid())
-  projectId      String              @unique
+  id             String @id @default(cuid())
+  projectId      String @unique
   investorUserId String
   propertyId     String
 
@@ -1053,7 +1100,7 @@ model FlipperResale {
 
   status FlipperResaleStatus @default(DRAFT)
 
-  resalePropertyId String?   @unique
+  resalePropertyId String? @unique
 
   submittedAt      DateTime?
   reviewedAt       DateTime?
@@ -1206,15 +1253,15 @@ model AgentMigration {
 /// Phase 1 Task 6 (ADR-026). One provider applicant per profile. Only
 /// provider IDs and outcomes are stored: no documents, no raw payloads.
 model KycApplicant {
-  profileId     String    @id @db.Uuid
-  provider      String
-  applicantId   String
+  profileId   String    @id @db.Uuid
+  provider    String
+  applicantId String
   /// Last provider decision: PENDING, APPROVED or REJECTED (null until one).
-  outcome       String?
-  rejectType    String?
-  lastEventAt   DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  outcome     String?
+  rejectType  String?
+  lastEventAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   profile Profile @relation("KycApplicantProfile", fields: [profileId], references: [id], onDelete: Cascade)
 
@@ -1315,30 +1362,33 @@ enum UploadStatus {
 /// One uploaded file. The stored name is a UUID; the original name is
 /// metadata only. Bytes live in the private object store, never public.
 model UploadedFile {
-  id              String       @id @db.Uuid
-  ownerId         String       @db.Uuid
-  purpose         String
-  status          UploadStatus @default(QUARANTINED)
-  originalName    String
-  declaredType    String
-  detectedType    String?
-  sizeBytes       Int
-  sha256          String
-  storageKey      String
-  scanSignature   String?
-  previewable     Boolean      @default(false)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  id            String       @id @db.Uuid
+  ownerId       String       @db.Uuid
+  purpose       String
+  status        UploadStatus @default(QUARANTINED)
+  originalName  String
+  declaredType  String
+  detectedType  String?
+  sizeBytes     Int
+  sha256        String
+  storageKey    String
+  scanSignature String?
+  previewable   Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
-  owner Profile @relation("UploadedFileOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  mandateContracts Mandate[] @relation("MandateTermsFile")
-  chatAttachments ChatMessageAttachment[]
-  adCampaigns     AdCampaign[]            @relation("AdCampaignImage")
+  owner              Profile                       @relation("UploadedFileOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  mandateContracts   Mandate[]                     @relation("MandateTermsFile")
+  chatAttachments    ChatMessageAttachment[]
+  adCampaigns        AdCampaign[]                  @relation("AdCampaignImage")
+  agreementDrafts    ProjectAgreement[]            @relation("ProjectAgreementDraft")
+  agreementDraftText AgreementDraft?
+  agreementsSigned   ProjectAgreement[]            @relation("ProjectAgreementSigned")
+  solicitorDocument  SolicitorApplicationDocument?
+  leadProofs         LeadProposal[]                @relation("LeadProposalProof")
 
   @@index([ownerId, status])
   @@map("uploaded_files")
-  agreementDrafts      ProjectAgreement[]        @relation("ProjectAgreementDraft")
-  agreementsSigned     ProjectAgreement[]        @relation("ProjectAgreementSigned")
 }
 
 /// Admin-managed upload limits (single row, id = 1).
@@ -1411,44 +1461,86 @@ enum LandlordDesiredOutcome {
   DEVELOPMENT_JV
 }
 
+/// Quick-pick condition answers on the short Landlord form (ADR-083). The
+/// detailed survey is the Agent's job after a site visit.
+enum LandlordConditionTag {
+  FULL_REFURBISHMENT
+  ROOF
+  DAMP
+  STRUCTURAL
+  FIRE_OR_FLOOD
+  ELECTRICS_PLUMBING
+  KITCHEN_BATHROOM
+  LONG_TERM_EMPTY
+  PLANNING_POTENTIAL
+}
+
+/// Who wrote the listing text (ADR-083): generated by AI, by the fixed
+/// template (AI off or failed), or written/edited by the Landlord.
+enum LandlordTextSource {
+  AI
+  TEMPLATE
+  LANDLORD
+}
+
 /// TRD LL-1..LL-5. 100% private: never public, never in search/sitemaps,
 /// never in investor or buyer views. Server-only table.
 model LandlordListing {
-  id              String                  @id @db.Uuid
-  ownerId         String                  @db.Uuid
-  createdBy       String                  @db.Uuid
-  status          LandlordListingStatus   @default(DRAFT)
-  title           String
-  addressLine1    String?
-  city            String?
-  postcode        String?
-  propertyKind    LandlordPropertyKind?
-  propertyType    String?
-  description     String?
-  defects         String?
-  requiredWork    String?
+  id                 String                  @id @db.Uuid
+  ownerId            String                  @db.Uuid
+  createdBy          String                  @db.Uuid
+  status             LandlordListingStatus   @default(DRAFT)
+  title              String
+  addressLine1       String?
+  city               String?
+  postcode           String?
+  propertyKind       LandlordPropertyKind?
+  propertyType       String?
+  description        String?
+  defects            String?
+  requiredWork       String?
   /// Land area in whole square metres.
-  landAreaSqm     Int?
-  desiredOutcome  LandlordDesiredOutcome?
-  rejectionReason String?
-  submittedAt     DateTime?
-  reviewedAt      DateTime?
-  reviewedBy      String?                 @db.Uuid
-  withdrawnAt     DateTime?
+  landAreaSqm        Int?
+  desiredOutcome     LandlordDesiredOutcome?
+  /// ADR-083: short-form condition answers and an optional one-line note.
+  conditionTags      LandlordConditionTag[]  @default([])
+  conditionNote      String?
+  /// ADR-083: filled server-side from the postcode lookup, never from the browser.
+  adminDistrict      String?
+  region             String?
+  latitude           Float?
+  longitude          Float?
+  postcodeCheckedAt  DateTime?
+  /// ADR-083: where the title/description text came from.
+  textSource         LandlordTextSource?
+  /// ADR-083: the Landlord ticked "these details are accurate" when submitting.
+  detailsConfirmedAt DateTime?
+  rejectionReason    String?
+  submittedAt        DateTime?
+  reviewedAt         DateTime?
+  reviewedBy         String?                 @db.Uuid
+  withdrawnAt        DateTime?
   /// Admin holding the listing for review (Phase 2 Task 3); cleared when it leaves SUBMITTED.
-  claimedBy       String?                 @db.Uuid
-  claimedAt       DateTime?
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
+  claimedBy          String?                 @db.Uuid
+  claimedAt          DateTime?
+  /// ADR-093: the Landlord's asking price (pence). Private to the Landlord, Admin and the mandated Agent.
+  askingPriceGBP     BigInt?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
 
-  owner   Profile               @relation("LandlordListingOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  creator Profile               @relation("LandlordListingCreator", fields: [createdBy], references: [id])
-  claimer Profile?              @relation("LandlordListingClaimer", fields: [claimedBy], references: [id], onDelete: Restrict)
-  files   LandlordListingFile[]
-  reviews LandlordListingReview[]
-  proposals AgentProposal[]
-  mandates  Mandate[]
-  projects  InvestorProject[]
+  owner             Profile                 @relation("LandlordListingOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  creator           Profile                 @relation("LandlordListingCreator", fields: [createdBy], references: [id])
+  claimer           Profile?                @relation("LandlordListingClaimer", fields: [claimedBy], references: [id], onDelete: Restrict)
+  files             LandlordListingFile[]
+  reviews           LandlordListingReview[]
+  proposals         AgentProposal[]
+  mandates          Mandate[]
+  projects          InvestorProject[]
+  siteVisits        SiteVisit[]
+  agentReports      AgentPropertyReport[]
+  agentCompetitions AgentCompetition[]
+  priceAgreements   ListingPriceAgreement[]
+  valuationGaps     ValuationGapAlert[]
 
   @@index([ownerId, status])
   @@index([status, submittedAt])
@@ -1532,6 +1624,311 @@ model LandlordListingReview {
   @@map("landlord_listing_reviews")
 }
 
+/// Site visit lifecycle (ADR-084, OD-39). Open = REQUESTED or CONFIRMED.
+enum SiteVisitStatus {
+  /// The Agent proposed one to three times; the Landlord has not answered.
+  REQUESTED
+  /// The Landlord picked a time: this Agent now sees the full address.
+  CONFIRMED
+  DECLINED
+  CANCELLED
+  /// No answer before the proposed times passed, or never marked done.
+  EXPIRED
+  /// The Agent marked it done; the Landlord may dispute within the window.
+  COMPLETED
+  /// The Landlord says it did not happen; an Admin decides.
+  DISPUTED
+  /// An Admin upheld the dispute.
+  NO_SHOW
+}
+
+/// An Agent's visit to an approved Landlord listing (ADR-084). Server-only.
+/// Times are UTC instants; the UI shows them in UK time.
+model SiteVisit {
+  id             String          @id @db.Uuid
+  listingId      String          @db.Uuid
+  agentId        String          @db.Uuid
+  status         SiteVisitStatus @default(REQUESTED)
+  proposedSlots  DateTime[]
+  confirmedSlot  DateTime?
+  agentMessage   String?
+  /// Shown only to this Agent while the visit is confirmed.
+  accessNotes    String?
+  responseReason String?
+  respondedAt    DateTime?
+  cancelledAt    DateTime?
+  cancelledBy    String?         @db.Uuid
+  completedAt    DateTime?
+  disputedAt     DateTime?
+  disputeReason  String?
+  resolvedAt     DateTime?
+  resolvedBy     String?         @db.Uuid
+  resolution     String?
+  reminderSentAt DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  listing   LandlordListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  agent     Profile         @relation("SiteVisitAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  canceller Profile?        @relation("SiteVisitCanceller", fields: [cancelledBy], references: [id], onDelete: Restrict)
+  resolver  Profile?        @relation("SiteVisitResolver", fields: [resolvedBy], references: [id], onDelete: Restrict)
+
+  @@index([listingId, status])
+  @@index([agentId, status])
+  @@index([status, confirmedSlot])
+  @@map("site_visits")
+}
+
+enum PropertyTenure {
+  FREEHOLD
+  LEASEHOLD
+  SHARE_OF_FREEHOLD
+  UNKNOWN
+}
+
+/// Parts of a property the Agent rates after a visit (ADR-085).
+enum ReportConditionArea {
+  ROOF
+  STRUCTURE
+  DAMP
+  WINDOWS
+  ELECTRICS
+  HEATING_PLUMBING
+  KITCHEN
+  BATHROOM
+  EXTERIOR
+}
+
+enum ReportConditionRating {
+  GOOD
+  FAIR
+  POOR
+  URGENT
+}
+
+enum ReportFileKind {
+  PHOTO
+  FLOOR_PLAN
+  EPC_CERTIFICATE
+  DOCUMENT
+}
+
+/// The Agent's own detailed report after a site visit (ADR-085). One per
+/// Agent per listing. The live row is the Agent's working copy; others only
+/// ever see a submitted version (AgentPropertyReportVersion). Money in pence.
+model AgentPropertyReport {
+  id                 String          @id @db.Uuid
+  listingId          String          @db.Uuid
+  agentId            String          @db.Uuid
+  title              String?
+  description        String?
+  descriptionSource  String?
+  bedrooms           Int?
+  bathrooms          Int?
+  receptions         Int?
+  floorAreaSqm       Int?
+  plotAreaSqm        Int?
+  tenure             PropertyTenure?
+  leaseYears         Int?
+  epcRating          EpcRating?
+  councilTaxBand     String?
+  yearBuilt          Int?
+  parking            Boolean?
+  garden             Boolean?
+  worksLowGBP        BigInt?
+  worksHighGBP       BigInt?
+  worksNotes         String?
+  /// Private: the Landlord and Admins only, never investors (OD-40).
+  valueNowGBP        BigInt?
+  valueAfterWorksGBP BigInt?
+  /// ADR-093: the price the Agent asks the Landlord to agree (pence).
+  proposedPriceGBP   BigInt?
+  /// ADR-093 future vision: forecast sale value after works (investors see it).
+  forecastSaleGBP    BigInt?
+  targetFinishOn     DateTime?       @db.Date
+  version            Int             @default(0)
+  submittedAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  listing       LandlordListing              @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  agent         Profile                      @relation("AgentPropertyReportAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  conditions    AgentReportCondition[]
+  files         AgentReportFile[]
+  versions      AgentPropertyReportVersion[]
+  budget        AgentReportBudgetItem[]
+  comparables   AgentReportComparable[]
+  illustrations AgentReportIllustration[]
+
+  @@unique([listingId, agentId])
+  @@index([agentId])
+  @@map("agent_property_reports")
+}
+
+/// ADR-111: an AI "after" picture of one of the report's photos, watermarked
+/// "illustrative" in its pixels. Both files are uploaded_files rows owned by
+/// the Agent (foreign keys in the migration). Goes into the next submitted version.
+model AgentReportIllustration {
+  id           String   @id @db.Uuid
+  reportId     String   @db.Uuid
+  beforeFileId String   @db.Uuid
+  afterFileId  String   @unique @db.Uuid
+  brief        String?
+  provider     String
+  model        String
+  createdAt    DateTime @default(now())
+
+  report AgentPropertyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("agent_report_illustrations")
+}
+
+model AgentReportCondition {
+  reportId String                @db.Uuid
+  area     ReportConditionArea
+  rating   ReportConditionRating
+  note     String?
+
+  report AgentPropertyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, area])
+  @@map("agent_report_conditions")
+}
+
+/// Files on the Agent's working copy; bytes in the secure upload pipeline.
+model AgentReportFile {
+  reportId  String         @db.Uuid
+  fileId    String         @db.Uuid
+  kind      ReportFileKind
+  label     String?
+  sortOrder Int            @default(0)
+  isCover   Boolean        @default(false)
+  createdAt DateTime       @default(now())
+
+  report AgentPropertyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, fileId])
+  @@map("agent_report_files")
+}
+
+/// Append-only snapshot of each submitted report (what others see).
+model AgentPropertyReportVersion {
+  reportId    String   @db.Uuid
+  version     Int
+  snapshot    Json
+  submittedAt DateTime @default(now())
+
+  report          AgentPropertyReport     @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  priceAgreements ListingPriceAgreement[]
+  valuationGaps   ValuationGapAlert[]
+
+  @@id([reportId, version])
+  @@map("agent_property_report_versions")
+}
+
+/// ADR-093: one line of the Agent's itemised refurbishment budget.
+model AgentReportBudgetItem {
+  reportId String @db.Uuid
+  position Int
+  label    String
+  lowGBP   BigInt
+  highGBP  BigInt
+
+  report AgentPropertyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, position])
+  @@map("agent_report_budget_items")
+}
+
+/// ADR-093: a comparable sale backing the valuation (private) or the forecast (investors).
+model AgentReportComparable {
+  reportId    String                  @db.Uuid
+  purpose     ReportComparablePurpose
+  position    Int
+  description String
+  priceGBP    BigInt
+  soldOn      DateTime?               @db.Date
+  source      String?
+
+  report AgentPropertyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@id([reportId, purpose, position])
+  @@map("agent_report_comparables")
+}
+
+enum ReportComparablePurpose {
+  VALUATION
+  FORECAST
+}
+
+/// ADR-093: the Landlord agreed the mandated Agent's proposed price (append-only).
+model ListingPriceAgreement {
+  id             String   @id @db.Uuid
+  listingId      String   @db.Uuid
+  mandateId      String   @db.Uuid
+  reportId       String   @db.Uuid
+  reportVersion  Int
+  priceGBP       BigInt
+  askingPriceGBP BigInt?
+  valuationGBP   BigInt?
+  agreedBy       String   @db.Uuid
+  agreedAt       DateTime @default(now())
+
+  listing LandlordListing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  mandate Mandate                    @relation(fields: [mandateId], references: [id], onDelete: Restrict)
+  report  AgentPropertyReportVersion @relation(fields: [reportId, reportVersion], references: [reportId, version], onDelete: Restrict)
+
+  @@unique([mandateId, reportVersion], map: "listing_price_agreements_once")
+  @@index([listingId, agreedAt], map: "listing_price_agreements_listing")
+  @@map("listing_price_agreements")
+}
+
+enum RicsValuationResponse {
+  WANTED
+  DECLINED
+}
+
+/// ADR-093: valuation and asking price differ by more than the Admin threshold.
+model ValuationGapAlert {
+  id                   String                 @id @db.Uuid
+  listingId            String                 @db.Uuid
+  reportId             String                 @db.Uuid
+  reportVersion        Int
+  askingPriceGBP       BigInt
+  valuationGBP         BigInt
+  gapBasisPoints       Int
+  thresholdBasisPoints Int
+  ricsResponse         RicsValuationResponse?
+  respondedAt          DateTime?
+  reviewedAt           DateTime?
+  reviewedBy           String?                @db.Uuid
+  reviewNote           String?
+  createdAt            DateTime               @default(now())
+
+  listing LandlordListing            @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  report  AgentPropertyReportVersion @relation(fields: [reportId, reportVersion], references: [reportId, version], onDelete: Restrict)
+
+  @@unique([reportId, reportVersion, askingPriceGBP], map: "valuation_gap_alerts_once")
+  @@index([reviewedAt, createdAt], map: "valuation_gap_alerts_open")
+  @@index([listingId], map: "valuation_gap_alerts_listing")
+  @@map("valuation_gap_alerts")
+}
+
+/// Admin-managed site visit rules (single row, id = 1; ADR-084, OD-39).
+model SiteVisitSettings {
+  id                 Int      @id @default(1)
+  maxOpenPerListing  Int      @default(5)
+  maxOpenPerAgent    Int      @default(10)
+  minNoticeHours     Int      @default(24)
+  maxDaysAhead       Int      @default(30)
+  disputeWindowHours Int      @default(72)
+  updatedAt          DateTime @default(now()) @updatedAt
+  updatedBy          String?  @db.Uuid
+
+  @@map("site_visit_settings")
+}
+
 enum AgentProposalStatus {
   SUBMITTED
   WITHDRAWN
@@ -1547,29 +1944,39 @@ enum AgentProposalFeeType {
 /// An Agent's structured proposal on an approved Landlord listing (Phase 2
 /// Task 5, ADR-038). Money is integer pence.
 model AgentProposal {
-  id             String               @id @db.Uuid
-  listingId      String               @db.Uuid
-  agentId        String               @db.Uuid
-  status         AgentProposalStatus  @default(SUBMITTED)
-  valuationGBP   BigInt
-  feeType        AgentProposalFeeType
+  id                   String               @id @db.Uuid
+  listingId            String               @db.Uuid
+  agentId              String               @db.Uuid
+  status               AgentProposalStatus  @default(SUBMITTED)
+  valuationGBP         BigInt
+  feeType              AgentProposalFeeType
   /// 150 = 1.5%, when feeType = PERCENT.
-  feeBasisPoints Int?
+  feeBasisPoints       Int?
   /// Pence, when feeType = FIXED.
-  feeGBP         BigInt?
-  contractMonths Int
-  terms          String
-  pitch          String
-  submittedAt    DateTime             @default(now())
-  withdrawnAt    DateTime?
-  declinedAt     DateTime?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
+  feeGBP               BigInt?
+  contractMonths       Int
+  terms                String
+  pitch                String
+  /// OD-36/OD-37: proposals sent before the address-on-acceptance rule keep
+  /// seeing the full address. Set once by the ADR-083 migration; never by code.
+  addressGrandfathered Boolean              @default(false)
+  /// Brief v3.0 §4 step 2: weeks from mandate to sale. Null on proposals sent
+  /// before agent competitions (ADR-092).
+  timelineWeeks        Int?
+  /// The competition round this proposal was last entered in (ADR-092).
+  competitionId        String?              @db.Uuid
+  submittedAt          DateTime             @default(now())
+  withdrawnAt          DateTime?
+  declinedAt           DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
 
-  listing   LandlordListing         @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  agent     Profile                 @relation("AgentProposalAgent", fields: [agentId], references: [id], onDelete: Restrict)
-  questions AgentProposalQuestion[]
-  mandates  Mandate[]
+  listing          LandlordListing         @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  agent            Profile                 @relation("AgentProposalAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  questions        AgentProposalQuestion[]
+  mandates         Mandate[]
+  competition      AgentCompetition?       @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  shortlistEntries AgentShortlistEntry[]
 
   @@unique([listingId, agentId])
   @@index([listingId, status])
@@ -1634,13 +2041,14 @@ model Mandate {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  listing    LandlordListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  agent      Profile         @relation("MandateAgent", fields: [agentId], references: [id], onDelete: Restrict)
-  proposal   AgentProposal   @relation(fields: [proposalId], references: [id], onDelete: Restrict)
-  terminator Profile?        @relation("MandateTerminator", fields: [terminatedBy], references: [id], onDelete: Restrict)
-  termsFile  UploadedFile?   @relation("MandateTermsFile", fields: [termsFileId], references: [id], onDelete: Restrict)
-  disclosure MandateDisclosure?
-  project    InvestorProject?
+  listing         LandlordListing         @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  agent           Profile                 @relation("MandateAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  proposal        AgentProposal           @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  terminator      Profile?                @relation("MandateTerminator", fields: [terminatedBy], references: [id], onDelete: Restrict)
+  termsFile       UploadedFile?           @relation("MandateTermsFile", fields: [termsFileId], references: [id], onDelete: Restrict)
+  disclosure      MandateDisclosure?
+  priceAgreements ListingPriceAgreement[]
+  project         InvestorProject?
 
   @@index([listingId, status])
   @@index([agentId, status])
@@ -1704,6 +2112,8 @@ enum SubscriptionAudience {
   AGENT
   LEAD_INVESTOR
   CO_INVESTOR
+  /// ADR-095: Solicitors pay a subscription (Brief v3.0 §2, §8).
+  SOLICITOR
 }
 
 enum BillingInterval {
@@ -1811,6 +2221,8 @@ enum ChatPairType {
   AGENT_INVESTOR
   LEAD_CO_INVESTOR
   BUYER_AGENT
+  /// ADR-100: a project party (participant B) with the project's Solicitor (A).
+  SOLICITOR_PARTY
 }
 
 /// Stored state. "Read-only" is computed: an AUTHORIZED thread is read-only
@@ -1851,14 +2263,20 @@ model ChatThread {
   closedAt              DateTime?
   closedReason          String?
   lastMessageAt         DateTime?
+  /// ADR-096: one message held while the chat waits for PropLink.
+  openingMessage        String?
+  openingFrom           String?          @db.Uuid
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
 
+  opener         Profile?            @relation("ChatThreadOpener", fields: [openingFrom], references: [id], onDelete: Restrict)
   a              Profile             @relation("ChatThreadParticipantA", fields: [participantA], references: [id], onDelete: Restrict)
   b              Profile             @relation("ChatThreadParticipantB", fields: [participantB], references: [id], onDelete: Restrict)
   authorizations ChatAuthorization[]
   messages       ChatThreadMessage[]
   reports        ChatReport[]
+  calls          ChatCall[]
+  contactFlags   ChatContactFlag[]
 
   @@unique([contextType, contextId, participantA, participantB], map: "chat_threads_context_pair_key")
   @@index([participantA])
@@ -1897,6 +2315,8 @@ model ChatThreadMessage {
   thread      ChatThread              @relation(fields: [threadId], references: [id], onDelete: Restrict)
   sender      Profile                 @relation("ChatThreadMessageSender", fields: [senderId], references: [id], onDelete: Restrict)
   attachments ChatMessageAttachment[]
+  callSummary ChatCall?
+  contactFlag ChatContactFlag?
 
   @@unique([threadId, senderId, clientMessageId], map: "chat_thread_messages_idempotency_key")
   @@index([threadId, createdAt])
@@ -1933,6 +2353,69 @@ model ChatReport {
 
   @@index([status, createdAt])
   @@map("chat_reports")
+}
+
+// ── V3-6: booked calls and contact-detail flags (ADR-105) ──
+
+enum ChatCallStatus {
+  REQUESTED
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+/// A call booked inside a chat (Brief v3.0 §9). One person asks for a time;
+/// the other accepts, proposes another or declines. A call counts towards
+/// the monthly allowance only when both joined. Never deleted.
+model ChatCall {
+  id               String         @id @db.Uuid
+  threadId         String         @db.Uuid
+  requestedBy      String         @db.Uuid
+  /// Who put forward the current time; the other participant answers it.
+  proposedBy       String         @db.Uuid
+  startsAt         DateTime
+  durationMinutes  Int            @default(30)
+  status           ChatCallStatus @default(REQUESTED)
+  respondedAt      DateTime?
+  provider         String?
+  roomRef          String?
+  joinedAAt        DateTime?
+  joinedBAt        DateTime?
+  decisionMade     Boolean?
+  decisionMarkedBy String?        @db.Uuid
+  decisionMarkedAt DateTime?
+  summaryMessageId String?        @unique @db.Uuid
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @default(now())
+
+  thread         ChatThread         @relation(fields: [threadId], references: [id], onDelete: Restrict)
+  requester      Profile            @relation("ChatCallRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  proposer       Profile            @relation("ChatCallProposer", fields: [proposedBy], references: [id], onDelete: Restrict)
+  decisionMarker Profile?           @relation("ChatCallDecisionMarker", fields: [decisionMarkedBy], references: [id], onDelete: Restrict)
+  summaryMessage ChatThreadMessage? @relation(fields: [summaryMessageId], references: [id], onDelete: Restrict)
+
+  @@index([threadId, startsAt], map: "chat_calls_thread")
+  @@map("chat_calls")
+}
+
+/// A phone number or email address typed in chat: counted and logged, never
+/// blocked (Brief v3.0 §9, Proposed). Append-only.
+model ChatContactFlag {
+  id        String   @id @db.Uuid
+  threadId  String   @db.Uuid
+  messageId String   @unique @db.Uuid
+  senderId  String   @db.Uuid
+  phones    Int
+  emails    Int
+  createdAt DateTime @default(now())
+
+  thread  ChatThread        @relation(fields: [threadId], references: [id], onDelete: Restrict)
+  message ChatThreadMessage @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  sender  Profile           @relation("ChatContactFlagSender", fields: [senderId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt], map: "chat_contact_flags_recent")
+  @@index([senderId, createdAt], map: "chat_contact_flags_sender")
+  @@map("chat_contact_flags")
 }
 
 // ── Phase 4 Tasks 1-2: investor projects and Lead assignment (ADR-044) ──
@@ -1992,28 +2475,42 @@ model InvestorProject {
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
-  mandate     Mandate                 @relation(fields: [mandateId], references: [id], onDelete: Restrict)
-  listing     LandlordListing         @relation(fields: [listingId], references: [id], onDelete: Restrict)
-  agent       Profile                 @relation("InvestorProjectAgent", fields: [agentId], references: [id], onDelete: Restrict)
-  lead        Profile?                @relation("InvestorProjectLead", fields: [leadInvestorId], references: [id], onDelete: Restrict)
-  publisher   Profile                 @relation("InvestorProjectPublisher", fields: [publishedBy], references: [id], onDelete: Restrict)
-  interests   ProjectInterest[]
-  nominations ProjectLeadNomination[]
-  pledges     ProjectPledge[]
-  favourites  ProjectFavourite[]
-  questions   ProjectQuestion[]
-  solicitors  ProjectSolicitor[]
-  agreements  ProjectAgreement[]
-  fundStatuses ProjectFundStatus[]
-  costs       ProjectCost[]
-  milestones  ProjectMilestone[]
-  updates     ProjectUpdate[]
-  changes     ProjectChange[]
-  sale        ProjectSale?
-  ledger      DistributionLedgerEntry[]
-  corrections LedgerCorrection[]
-  decisions   ProjectDecision[]
-  retailListing ProjectRetailListing?
+  mandate               Mandate                     @relation(fields: [mandateId], references: [id], onDelete: Restrict)
+  listing               LandlordListing             @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  agent                 Profile                     @relation("InvestorProjectAgent", fields: [agentId], references: [id], onDelete: Restrict)
+  lead                  Profile?                    @relation("InvestorProjectLead", fields: [leadInvestorId], references: [id], onDelete: Restrict)
+  publisher             Profile                     @relation("InvestorProjectPublisher", fields: [publishedBy], references: [id], onDelete: Restrict)
+  interests             ProjectInterest[]
+  nominations           ProjectLeadNomination[]
+  pledges               ProjectPledge[]
+  favourites            ProjectFavourite[]
+  questions             ProjectQuestion[]
+  solicitors            ProjectSolicitor[]
+  solicitorSelections   SolicitorSelection[]
+  solicitorNominations  SolicitorNomination[]
+  solicitorInvoices     SolicitorInvoice[]
+  legalPayments         ProjectLegalPayment[]
+  agreements            ProjectAgreement[]
+  agreementDrafts       AgreementDraft[]
+  fundStatuses          ProjectFundStatus[]
+  sourceOfFundsChecks   ProjectSourceOfFundsCheck[]
+  coInvestorRounds      CoInvestorRound[]
+  coInvestorOffers      CoInvestorOffer[]
+  clientPayments        ProjectClientPayment[]
+  costs                 ProjectCost[]
+  milestones            ProjectMilestone[]
+  updates               ProjectUpdate[]
+  changes               ProjectChange[]
+  sale                  ProjectSale?
+  ledger                DistributionLedgerEntry[]
+  corrections           LedgerCorrection[]
+  decisions             ProjectDecision[]
+  retailListing         ProjectRetailListing?
+  leadCompetitions      LeadCompetition[]
+  leadProposals         LeadProposal[]
+  platformFee           ProjectPlatformFee?
+  solicitorCompetitions SolicitorCompetition[]
+  solicitorBids         SolicitorBid[]
 
   @@index([status, publishedAt])
   @@index([agentId])
@@ -2087,10 +2584,11 @@ model ProjectPledge {
   endedReason    String?
   updatedAt      DateTime    @updatedAt
 
-  project  InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  investor Profile         @relation("ProjectPledgeInvestor", fields: [investorId], references: [id], onDelete: Restrict)
-  agreementParties AgreementParty[]
-  fundStatuses     ProjectFundStatus[]
+  project             InvestorProject             @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  investor            Profile                     @relation("ProjectPledgeInvestor", fields: [investorId], references: [id], onDelete: Restrict)
+  agreementParties    AgreementParty[]
+  fundStatuses        ProjectFundStatus[]
+  sourceOfFundsChecks ProjectSourceOfFundsCheck[]
 
   @@unique([investorId, idempotencyKey])
   @@index([projectId, status])
@@ -2155,36 +2653,369 @@ enum ProjectSolicitorStatus {
   REVOKED
 }
 
-/// One Solicitor account per project (Admin-created, expiring single-use
-/// invitation, mandatory MFA). The profile is bound to this one project.
+/// One live Solicitor per project, Admin-appointed from an approved firm
+/// (ADR-047, ADR-086). A new person gets an expiring single-use invitation;
+/// an existing Solicitor account gets an in-app instruction (no link). One
+/// login may hold appointments on several projects, always for one firm;
+/// access is per ACTIVE appointment. MFA is mandatory.
 model ProjectSolicitor {
-  id          String                 @id @db.Uuid
-  projectId   String                 @db.Uuid
-  profileId   String?                @unique @db.Uuid
-  email       String
-  name        String
-  firm        String
-  status      ProjectSolicitorStatus @default(INVITED)
-  tokenHash   String                 @unique
-  expiresAt   DateTime
-  invitedBy   String                 @db.Uuid
-  invitedAt   DateTime               @default(now())
-  acceptedAt  DateTime?
-  endedAt     DateTime?
-  endedBy     String?                @db.Uuid
-  endedReason String?
-  updatedAt   DateTime               @updatedAt
+  id                      String                 @id @db.Uuid
+  projectId               String                 @db.Uuid
+  profileId               String?                @db.Uuid
+  email                   String
+  name                    String
+  /// The firm's name when appointed (set by the database from the firm).
+  firm                    String
+  firmId                  String                 @db.Uuid
+  status                  ProjectSolicitorStatus @default(INVITED)
+  /// Null for an in-app instruction to an existing account.
+  tokenHash               String?                @unique
+  expiresAt               DateTime
+  invitedBy               String                 @db.Uuid
+  invitedAt               DateTime               @default(now())
+  acceptedAt              DateTime?
+  endedAt                 DateTime?
+  endedBy                 String?                @db.Uuid
+  endedReason             String?
+  /// S3: the Solicitor confirmed no conflict of interest when accepting.
+  conflictConfirmedAt     DateTime?
+  /// S3: the Solicitor's fee quote in pence (paid outside PropLink, Q19).
+  feeQuoteGBP             BigInt?
+  feeQuoteNote            String?
+  /// S3: why the Admin appointed without the Lead Investor's choice.
+  appointedDirectlyReason String?
+  updatedAt               DateTime               @updatedAt
 
-  project InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  profile Profile?        @relation("ProjectSolicitorProfile", fields: [profileId], references: [id], onDelete: Restrict)
-  inviter Profile         @relation("ProjectSolicitorInviter", fields: [invitedBy], references: [id], onDelete: Restrict)
-  ender   Profile?        @relation("ProjectSolicitorEnder", fields: [endedBy], references: [id], onDelete: Restrict)
+  selection     SolicitorSelection?
+  nomination    SolicitorNomination?
+  invoices      SolicitorInvoice[]
+  legalPayments ProjectLegalPayment[]
+  project       InvestorProject       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  profile       Profile?              @relation("ProjectSolicitorProfile", fields: [profileId], references: [id], onDelete: Restrict)
+  inviter       Profile               @relation("ProjectSolicitorInviter", fields: [invitedBy], references: [id], onDelete: Restrict)
+  ender         Profile?              @relation("ProjectSolicitorEnder", fields: [endedBy], references: [id], onDelete: Restrict)
+  firmRecord    SolicitorFirm         @relation(fields: [firmId], references: [id], onDelete: Restrict)
 
   @@index([email])
+  @@index([firmId])
+  @@index([profileId])
   @@map("project_solicitors")
 }
 
+// ── ADR-086: the approved Solicitor firm panel (OD-41) ──
+
+enum SolicitorFirmStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+  REMOVED
+}
+
+/// A law firm Admins have checked against the SRA register. Solicitors are
+/// appointed only from APPROVED firms. Server-only; never deleted.
+model SolicitorFirm {
+  id                String              @id @db.Uuid
+  name              String
+  /// SRA firm number (unique when set; required to approve).
+  sraNumber         String?
+  officeAddress     String?
+  contactEmail      String?
+  status            SolicitorFirmStatus @default(PENDING)
+  checkedAt         DateTime?
+  checkedBy         String?             @db.Uuid
+  checkNote         String?
+  insuranceRenewsOn DateTime?           @db.Date
+  statusReason      String?
+  statusChangedAt   DateTime?
+  statusChangedBy   String?             @db.Uuid
+  /// ADR-087: the firm's own Stripe Connect account (card payments go straight to it).
+  payoutAccountId   String?             @unique
+  payoutsEnabled    Boolean             @default(false)
+  payoutsCheckedAt  DateTime?
+  createdBy         String              @db.Uuid
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  checker      Profile?               @relation("SolicitorFirmChecker", fields: [checkedBy], references: [id], onDelete: Restrict)
+  changer      Profile?               @relation("SolicitorFirmStatusChanger", fields: [statusChangedBy], references: [id], onDelete: Restrict)
+  creator      Profile                @relation("SolicitorFirmCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  appointments ProjectSolicitor[]
+  selections   SolicitorSelection[]
+  nominations  SolicitorNomination[]
+  invoices     SolicitorInvoice[]
+  applications SolicitorApplication[]
+  bids         SolicitorBid[]
+
+  @@index([status])
+  @@map("solicitor_firms")
+}
+
+// ── ADR-090: the appointed firm names its own Solicitor ──
+
+enum SolicitorNominationStatus {
+  PENDING
+  NOMINATED
+  WITHDRAWN
+}
+
+/// The Admin appoints an approved firm; the firm's contact email gets a
+/// single-use link to name the fee earner, which sends the normal Solicitor
+/// invitation or instruction. One open request per project.
+model SolicitorNomination {
+  id                      String                    @id @db.Uuid
+  projectId               String                    @db.Uuid
+  firmId                  String                    @db.Uuid
+  /// The firm contact email the link was sent to.
+  sentTo                  String
+  status                  SolicitorNominationStatus @default(PENDING)
+  tokenHash               String                    @unique
+  expiresAt               DateTime
+  requestedBy             String                    @db.Uuid
+  requestedAt             DateTime                  @default(now())
+  /// ADR-086 S3: why the Admin appointed without the Lead Investor's choice.
+  appointedDirectlyReason String?
+  nominatedAt             DateTime?
+  appointmentId           String?                   @unique @db.Uuid
+  withdrawnAt             DateTime?
+  withdrawnBy             String?                   @db.Uuid
+  withdrawnReason         String?
+  updatedAt               DateTime                  @updatedAt
+
+  project     InvestorProject   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  firm        SolicitorFirm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  requester   Profile           @relation("SolicitorNominationRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  withdrawer  Profile?          @relation("SolicitorNominationWithdrawer", fields: [withdrawnBy], references: [id], onDelete: Restrict)
+  appointment ProjectSolicitor? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+
+  @@index([firmId])
+  @@map("solicitor_nominations")
+}
+
+// ── ADR-086 Phase S3: the Lead Investor chooses the firm ──
+
+enum SolicitorSelectionStatus {
+  PROPOSED
+  APPOINTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum SolicitorAgentResponse {
+  NO_LINK
+  CONFLICT
+}
+
+/// The Lead Investor's choice of panel firm for a project (one open per
+/// project), the Agent's answer (no link, or a conflict) and the Admin's
+/// decision. Server-only; never deleted.
+model SolicitorSelection {
+  id               String                   @id @db.Uuid
+  projectId        String                   @db.Uuid
+  firmId           String                   @db.Uuid
+  proposedBy       String                   @db.Uuid
+  leadHasLink      Boolean
+  leadLinkNote     String?
+  note             String?
+  status           SolicitorSelectionStatus @default(PROPOSED)
+  agentResponse    SolicitorAgentResponse?
+  agentNote        String?
+  agentRespondedAt DateTime?
+  agentRespondedBy String?                  @db.Uuid
+  decidedAt        DateTime?
+  decidedBy        String?                  @db.Uuid
+  decisionNote     String?
+  appointmentId    String?                  @unique @db.Uuid
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  project     InvestorProject   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  firm        SolicitorFirm     @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  proposer    Profile           @relation("SolicitorSelectionProposer", fields: [proposedBy], references: [id], onDelete: Restrict)
+  agent       Profile?          @relation("SolicitorSelectionAgent", fields: [agentRespondedBy], references: [id], onDelete: Restrict)
+  decider     Profile?          @relation("SolicitorSelectionDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
+  appointment ProjectSolicitor? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+
+  @@index([projectId])
+  @@map("solicitor_selections")
+}
+
+// ── ADR-087: solicitor fees (Lead Investor pays invoiced fees by card) ──
+
+enum SolicitorInvoiceKind {
+  ENGAGEMENT
+  DISBURSEMENT
+  ABORTIVE
+}
+
+enum SolicitorInvoiceStatus {
+  ISSUED
+  PAID
+  VOID
+  REFUNDED
+}
+
+enum LegalPaymentKind {
+  DEPOSIT
+  COMPLETION
+}
+
+enum LegalPaymentStatus {
+  DUE
+  PAID_OUTSIDE
+  CANCELLED
+}
+
+/// Admin limits on card payments to solicitors (single row, id = 1).
+model SolicitorFeeSettings {
+  id                  Int      @id @default(1)
+  maxEngagementFeeGBP BigInt   @default(50000)
+  maxCardPaymentGBP   BigInt   @default(500000)
+  updatedAt           DateTime @default(now()) @updatedAt
+  updatedBy           String?  @db.Uuid
+
+  updater Profile? @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("solicitor_fee_settings")
+}
+
+/// An invoice from the project Solicitor that the Lead Investor pays by card.
+/// The money goes to the firm's own Stripe account; PropLink takes nothing.
+model SolicitorInvoice {
+  id                String                 @id @db.Uuid
+  projectId         String                 @db.Uuid
+  appointmentId     String                 @db.Uuid
+  firmId            String                 @db.Uuid
+  kind              SolicitorInvoiceKind
+  /// The firm's own invoice number.
+  reference         String
+  description       String
+  amountGBP         BigInt
+  status            SolicitorInvoiceStatus @default(ISSUED)
+  issuedBy          String                 @db.Uuid
+  issuedAt          DateTime               @default(now())
+  checkoutSessionId String?                @unique
+  checkoutStartedAt DateTime?
+  paymentRef        String?                @unique
+  paidAt            DateTime?
+  paidBy            String?                @db.Uuid
+  costId            String?                @unique @db.Uuid
+  voidedAt          DateTime?
+  voidedBy          String?                @db.Uuid
+  voidReason        String?
+  refundRef         String?
+  refundedAt        DateTime?
+  refundedBy        String?                @db.Uuid
+  refundReason      String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  project     InvestorProject  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  appointment ProjectSolicitor @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  firm        SolicitorFirm    @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  issuer      Profile          @relation("SolicitorInvoiceIssuer", fields: [issuedBy], references: [id], onDelete: Restrict)
+  payer       Profile?         @relation("SolicitorInvoicePayer", fields: [paidBy], references: [id], onDelete: Restrict)
+  voider      Profile?         @relation("SolicitorInvoiceVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+  refunder    Profile?         @relation("SolicitorInvoiceRefunder", fields: [refundedBy], references: [id], onDelete: Restrict)
+  cost        ProjectCost?     @relation(fields: [costId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, issuedAt])
+  @@index([status])
+  @@map("solicitor_invoices")
+}
+
+/// Client money (deposit, completion) paid to the firm's client account
+/// outside PropLink: the Solicitor records it, the Lead Investor confirms.
+model ProjectLegalPayment {
+  id            String             @id @db.Uuid
+  projectId     String             @db.Uuid
+  appointmentId String             @db.Uuid
+  kind          LegalPaymentKind
+  amountGBP     BigInt
+  dueOn         DateTime           @db.Date
+  note          String?
+  status        LegalPaymentStatus @default(DUE)
+  recordedBy    String             @db.Uuid
+  recordedAt    DateTime           @default(now())
+  confirmedAt   DateTime?
+  confirmedBy   String?            @db.Uuid
+  cancelledAt   DateTime?
+  cancelledBy   String?            @db.Uuid
+  cancelReason  String?
+  updatedAt     DateTime           @updatedAt
+
+  project     InvestorProject  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  appointment ProjectSolicitor @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  recorder    Profile          @relation("ProjectLegalPaymentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  confirmer   Profile?         @relation("ProjectLegalPaymentConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
+  canceller   Profile?         @relation("ProjectLegalPaymentCanceller", fields: [cancelledBy], references: [id], onDelete: Restrict)
+
+  @@index([projectId])
+  @@map("project_legal_payments")
+}
+
 // ── Phase 4 Task 6: agreements and e-signature (ADR-048) ──
+
+/// ADR-107 (Brief v3.0 §9): a browser a member turned web push on in.
+model PushSubscription {
+  id         String    @id @db.Uuid
+  profileId  String    @db.Uuid
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  createdAt  DateTime  @default(now())
+  lastSentAt DateTime?
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId], map: "push_subscriptions_profile_idx")
+  @@map("push_subscriptions")
+}
+
+/// ADR-106 (Brief v3.0 §9): an agreement draft the project's Solicitor starts
+/// from a template. AI may fill it from the project's figures; the Solicitor
+/// edits and approves it. Only an approved draft has a file.
+enum AgreementDraftStatus {
+  DRAFT
+  APPROVED
+  DISCARDED
+}
+
+model AgreementDraft {
+  id              String               @id @db.Uuid
+  projectId       String               @db.Uuid
+  solicitorId     String               @db.Uuid
+  kind            AgreementKind
+  templateKey     String
+  templateVersion Int
+  aiUsed          Boolean
+  aiModel         String?
+  generatedText   String
+  text            String
+  flags           Json                 @default("[]")
+  status          AgreementDraftStatus @default(DRAFT)
+  approvedAt      DateTime?
+  fileId          String?              @unique @db.Uuid
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @default(now()) @updatedAt
+
+  project    InvestorProject    @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  solicitor  Profile            @relation(fields: [solicitorId], references: [id], onDelete: Restrict)
+  file       UploadedFile?      @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  agreements ProjectAgreement[]
+
+  @@index([projectId, status, createdAt], map: "agreement_drafts_project_idx")
+  @@map("agreement_drafts")
+}
+
+/// ADR-101: the project agreement (all parties, profit shares) or one of the
+/// four pair agreements the brief names (no shares).
+enum AgreementKind {
+  PROJECT
+  LANDLORD_AGENT
+  LANDLORD_INVESTOR
+  AGENT_INVESTOR
+  INVESTOR_CO_INVESTOR
+}
 
 enum AgreementStatus {
   DRAFT
@@ -2212,36 +3043,49 @@ enum AgreementSignerStatus {
 /// its SHA-256. Loss allocation and cancellation payment are agreement terms
 /// stored as written (OD-06), never computed.
 model ProjectAgreement {
-  id                     String          @id @db.Uuid
-  projectId              String          @db.Uuid
-  version                Int
-  title                  String
-  draftFileId            String          @db.Uuid
-  status                 AgreementStatus @default(DRAFT)
-  provider               String?
-  envelopeId             String?
-  testMode               Boolean         @default(true)
-  sentAt                 DateTime?
-  completedAt            DateTime?
-  signedFileId           String?         @db.Uuid
-  signedSha256           String?
-  lossAllocation         String
-  cancellationPaymentGBP BigInt?
-  cancellationTerms      String?
-  otherTerms             String?
-  createdBy              String          @db.Uuid
-  endedReason            String?
-  createdAt              DateTime        @default(now())
-  updatedAt              DateTime        @updatedAt
+  id                       String          @id @db.Uuid
+  projectId                String          @db.Uuid
+  version                  Int
+  title                    String
+  draftFileId              String          @db.Uuid
+  status                   AgreementStatus @default(DRAFT)
+  provider                 String?
+  envelopeId               String?
+  testMode                 Boolean         @default(true)
+  sentAt                   DateTime?
+  completedAt              DateTime?
+  signedFileId             String?         @db.Uuid
+  signedSha256             String?
+  lossAllocation           String
+  cancellationPaymentGBP   BigInt?
+  cancellationTerms        String?
+  otherTerms               String?
+  /// ADR-101: which agreement this is.
+  kind                     AgreementKind   @default(PROJECT)
+  /// ADR-101 (Brief §8): the Agent's sales fee, project agreement only:
+  /// basis points of the sale price (150 = 1.5%) or a fixed sum in pence.
+  agentSalesFeeBasisPoints Int?
+  agentSalesFeeGBP         BigInt?
+  createdBy                String          @db.Uuid
+  endedReason              String?
+  /// ADR-106: the approved draft this agreement was prepared from, if any,
+  /// and whether AI filled that draft.
+  draftId                  String?         @db.Uuid
+  aiUsed                   Boolean         @default(false)
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
 
-  project    InvestorProject  @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  draftFile  UploadedFile     @relation("ProjectAgreementDraft", fields: [draftFileId], references: [id], onDelete: Restrict)
-  signedFile UploadedFile?    @relation("ProjectAgreementSigned", fields: [signedFileId], references: [id], onDelete: Restrict)
-  creator    Profile          @relation("ProjectAgreementCreator", fields: [createdBy], references: [id], onDelete: Restrict)
-  parties    AgreementParty[]
-  ledger     DistributionLedgerEntry[]
+  project      InvestorProject           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  draft        AgreementDraft?           @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  draftFile    UploadedFile              @relation("ProjectAgreementDraft", fields: [draftFileId], references: [id], onDelete: Restrict)
+  signedFile   UploadedFile?             @relation("ProjectAgreementSigned", fields: [signedFileId], references: [id], onDelete: Restrict)
+  creator      Profile                   @relation("ProjectAgreementCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  parties      AgreementParty[]
+  ledger       DistributionLedgerEntry[]
+  platformFees ProjectPlatformFee[]
 
   @@unique([projectId, version])
+  @@index([draftId], map: "project_agreements_draft_idx")
   @@map("project_agreements")
 }
 
@@ -2344,6 +3188,149 @@ model ProjectFundStatus {
   @@map("project_fund_statuses")
 }
 
+// ── V3-5 task 1: the Co-Investor competition (ADR-103) ──
+
+enum CoInvestorRoundStatus {
+  OPEN
+  DECIDED
+  FAILED
+}
+
+enum CoInvestorOfferStatus {
+  SUBMITTED
+  WITHDRAWN
+  ACCEPTED
+  NOT_CHOSEN
+  EXCLUDED
+}
+
+enum CoInvestorProofStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A Co-Investor round on a competition-led project: sealed offers, then a top-down fill.
+model CoInvestorRound {
+  id              String                @id @db.Uuid
+  projectId       String                @db.Uuid
+  status          CoInvestorRoundStatus @default(OPEN)
+  opensAt         DateTime
+  closesAt        DateTime
+  settingsVersion Int
+  scoringRunId    String?               @db.Uuid
+  /// The unfunded amount when the round closed, and how much the offers filled.
+  targetGBP       BigInt?
+  filledGBP       BigInt?
+  endedAt         DateTime?
+  endedReason     String?
+  createdAt       DateTime              @default(now())
+
+  project InvestorProject   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  offers  CoInvestorOffer[]
+
+  @@index([projectId, createdAt], map: "co_investor_rounds_project")
+  @@map("co_investor_rounds")
+}
+
+/// A Co-Investor's sealed offer: an amount and the profit share asked (basis points).
+model CoInvestorOffer {
+  id               String                @id @db.Uuid
+  roundId          String                @db.Uuid
+  projectId        String                @db.Uuid
+  investorId       String                @db.Uuid
+  amountGBP        BigInt
+  shareBasisPoints Int
+  proofFileId      String?               @db.Uuid
+  proofStatus      CoInvestorProofStatus @default(NONE)
+  proofDecidedBy   String?               @db.Uuid
+  proofDecidedAt   DateTime?
+  proofReason      String?
+  status           CoInvestorOfferStatus @default(SUBMITTED)
+  statusReason     String?
+  /// Set when accepted: the amount taken (the last may be part-filled) and its pledge.
+  acceptedGBP      BigInt?
+  pledgeId         String?               @unique @db.Uuid
+  submittedAt      DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  decidedAt        DateTime?
+
+  round    CoInvestorRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  project  InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  investor Profile         @relation("CoInvestorOfferInvestor", fields: [investorId], references: [id], onDelete: Restrict)
+
+  @@unique([roundId, investorId], map: "co_investor_offers_one_per_round")
+  @@index([investorId, submittedAt], map: "co_investor_offers_investor")
+  @@index([projectId], map: "co_investor_offers_project")
+  @@map("co_investor_offers")
+}
+
+// ── V3-4 task 7: client-account view (ADR-102; tracking only) ──
+
+enum SourceOfFundsStatus {
+  IN_PROGRESS
+  PASSED
+  FAILED
+}
+
+enum ClientPaymentKind {
+  CAPITAL_RETURN
+  PROFIT_SHARE
+  LANDLORD_PRICE
+  AGENT_FEE
+  WORKS_COSTS
+  SOLICITOR_FEE
+  PLATFORM_FEE
+  OTHER
+}
+
+/// The Solicitor's source-of-funds check on a pledge. Append-only; the latest counts.
+model ProjectSourceOfFundsCheck {
+  id         String              @id @db.Uuid
+  projectId  String              @db.Uuid
+  pledgeId   String              @db.Uuid
+  status     SourceOfFundsStatus
+  note       String?
+  recordedBy String              @db.Uuid
+  recordedAt DateTime            @default(now())
+
+  project  InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  pledge   ProjectPledge   @relation(fields: [pledgeId], references: [id], onDelete: Restrict)
+  recorder Profile         @relation("SourceOfFundsRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+
+  @@index([pledgeId, recordedAt], map: "project_source_of_funds_checks_pledge_idx")
+  @@index([projectId], map: "project_source_of_funds_checks_project_idx")
+  @@map("project_source_of_funds_checks")
+}
+
+/// A payment out of the Solicitor's client account. Never edited: voided and recorded again.
+model ProjectClientPayment {
+  id         String            @id @db.Uuid
+  projectId  String            @db.Uuid
+  kind       ClientPaymentKind
+  /// A party of the project, or payeeName for someone outside the app.
+  payeeId    String?           @db.Uuid
+  payeeName  String?
+  amountGBP  BigInt
+  paidOn     DateTime          @db.Date
+  reference  String?
+  recordedBy String            @db.Uuid
+  createdAt  DateTime          @default(now())
+  voidedAt   DateTime?
+  voidedBy   String?           @db.Uuid
+  voidReason String?
+
+  project  InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  payee    Profile?        @relation("ClientPaymentPayee", fields: [payeeId], references: [id], onDelete: Restrict)
+  recorder Profile         @relation("ClientPaymentRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  voider   Profile?        @relation("ClientPaymentVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+
+  @@index([projectId, paidOn], map: "project_client_payments_project_idx")
+  @@index([payeeId], map: "project_client_payments_payee_idx")
+  @@map("project_client_payments")
+}
+
 /// An itemised cost. Never edited: voided with a reason and recorded again.
 model ProjectCost {
   id          String              @id @db.Uuid
@@ -2358,9 +3345,10 @@ model ProjectCost {
   voidedBy    String?             @db.Uuid
   voidReason  String?
 
-  project  InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  recorder Profile         @relation("ProjectCostRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
-  voider   Profile?        @relation("ProjectCostVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+  invoice  SolicitorInvoice?
+  project  InvestorProject   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  recorder Profile           @relation("ProjectCostRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  voider   Profile?          @relation("ProjectCostVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
 
   @@index([projectId, incurredOn])
   @@map("project_costs")
@@ -2460,6 +3448,8 @@ model ProjectSale {
   salePriceGBP   BigInt
   purchaseGBP    BigInt
   totalCostsGBP  BigInt
+  /// ADR-101: the Agent's sales fee from the signed agreement (0 if none).
+  agentFeeGBP    BigInt            @default(0)
   netProfitGBP   BigInt
   roiBasisPoints BigInt
   soldOn         DateTime          @db.Date
@@ -2468,10 +3458,11 @@ model ProjectSale {
   confirmedBy    String?           @db.Uuid
   confirmedAt    DateTime?
 
-  project   InvestorProject           @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  recorder  Profile                   @relation("ProjectSaleRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
-  confirmer Profile?                  @relation("ProjectSaleConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
-  ledger    DistributionLedgerEntry[]
+  project     InvestorProject           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  recorder    Profile                   @relation("ProjectSaleRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+  confirmer   Profile?                  @relation("ProjectSaleConfirmer", fields: [confirmedBy], references: [id], onDelete: Restrict)
+  ledger      DistributionLedgerEntry[]
+  platformFee ProjectPlatformFee?
 
   @@map("project_sales")
 }
@@ -2629,32 +3620,93 @@ enum ReviewStatus {
 /// criterion 7, OD-17); a trigger checks the pair. Admin publishes first; the
 /// reviewed party may reply once. Never deleted.
 model Review {
-  id             String        @id @db.Uuid
-  reviewerId     String        @db.Uuid
-  subjectId      String        @db.Uuid
-  contextType    ReviewContext
-  contextId      String
-  rating         Int
-  body           String
-  status         ReviewStatus  @default(PENDING)
-  moderatedBy    String?       @db.Uuid
-  moderatedAt    DateTime?
-  moderationNote String?
-  reply          String?
-  repliedAt      DateTime?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @default(now())
+  id                String        @id @db.Uuid
+  reviewerId        String        @db.Uuid
+  subjectId         String        @db.Uuid
+  contextType       ReviewContext
+  contextId         String
+  rating            Int
+  body              String
+  status            ReviewStatus  @default(PENDING)
+  moderatedBy       String?       @db.Uuid
+  moderatedAt       DateTime?
+  moderationNote    String?
+  reply             String?
+  repliedAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @default(now())
+  /// ADR-104: the AI assistant's summary, abuse flag and suggested score,
+  /// recorded once; the Admin's moderation decision confirms or overrides.
+  aiSummary         String?
+  aiAbuse           Boolean?
+  aiSuggestedRating Int?
+  aiReason          String?
+  aiCheckedAt       DateTime?
 
   reviewer  Profile        @relation("ReviewReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
   subject   Profile        @relation("ReviewSubject", fields: [subjectId], references: [id], onDelete: Restrict)
   moderator Profile?       @relation("ReviewModerator", fields: [moderatedBy], references: [id], onDelete: Restrict)
   reports   ReviewReport[]
+  appeal    ReviewAppeal?
 
   @@unique([reviewerId, subjectId, contextType, contextId], map: "reviews_one_per_interaction")
   @@index([subjectId, status], map: "reviews_subject_status")
   @@index([status, createdAt], map: "reviews_status_created")
   @@index([reviewerId, createdAt], map: "reviews_reviewer_created")
   @@map("reviews")
+}
+
+enum ReviewAppealStatus {
+  OPEN
+  UPHELD
+  DISMISSED
+}
+
+/// ADR-104: one appeal per review, by the member a published review is about
+/// or the author of a rejected one; decided once by a review moderator.
+model ReviewAppeal {
+  id           String             @id @db.Uuid
+  reviewId     String             @unique @db.Uuid
+  appellantId  String             @db.Uuid
+  reason       String
+  status       ReviewAppealStatus @default(OPEN)
+  decidedBy    String?            @db.Uuid
+  decidedAt    DateTime?
+  decisionNote String?
+  createdAt    DateTime           @default(now())
+
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Restrict)
+  appellant Profile  @relation("ReviewAppellant", fields: [appellantId], references: [id], onDelete: Restrict)
+  decider   Profile? @relation("ReviewAppealDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt], map: "review_appeals_open")
+  @@map("review_appeals")
+}
+
+enum BadgeKind {
+  MILESTONE
+  FAST_FINISHER
+  TOP_RATED
+  MONTHLY_TOP_10
+}
+
+/// ADR-104: badges computed by the server from system data (Brief §10).
+/// Never edited by members; a badge whose condition lapses is revoked.
+model MemberBadge {
+  id            String    @id @db.Uuid
+  profileId     String    @db.Uuid
+  kind          BadgeKind
+  /// MILESTONE: the number of projects; MONTHLY_TOP_10: yyyymm; otherwise 0.
+  level         Int       @default(0)
+  /// MONTHLY_TOP_10: AGENT, SOLICITOR or LEAD_INVESTOR.
+  board         String?
+  awardedAt     DateTime  @default(now())
+  revokedAt     DateTime?
+  revokedReason String?
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+
+  @@map("member_badges")
 }
 
 model ReviewReport {
@@ -2763,9 +3815,9 @@ model AdminGrantRequest {
   decidedAt   DateTime?
   createdAt   DateTime                @default(now())
 
-  target    Profile  @relation("AdminGrantTarget", fields: [targetId], references: [id], onDelete: Restrict)
-  requester Profile  @relation("AdminGrantRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
-  decider   Profile? @relation("AdminGrantDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
+  target    Profile                @relation("AdminGrantTarget", fields: [targetId], references: [id], onDelete: Restrict)
+  requester Profile                @relation("AdminGrantRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  decider   Profile?               @relation("AdminGrantDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
   grants    AdminPermissionGrant[] @relation("AdminGrantFromRequest")
   revokes   AdminPermissionGrant[] @relation("AdminGrantRevokedBy")
 
@@ -2807,6 +3859,13 @@ enum CaseStatus {
   CLOSED
 }
 
+/// ADR-104: a complaint about a member (a USER case) can be upheld; an upheld
+/// complaint ranks the member behind clean ones and removes Top Rated.
+enum CaseOutcome {
+  UPHELD
+  NOT_UPHELD
+}
+
 enum CasePriority {
   LOW
   NORMAL
@@ -2833,6 +3892,8 @@ model Case {
   resolution  String?
   resolvedBy  String?         @db.Uuid
   resolvedAt  DateTime?
+  /// ADR-104: set with the resolution, only on a case about a member.
+  outcome     CaseOutcome?
   reportCount Int             @default(1)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @default(now())
@@ -3003,10 +4064,10 @@ model AdCampaign {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @default(now())
 
-  advertiser Advertiser     @relation(fields: [advertiserId], references: [id], onDelete: Restrict)
-  image      UploadedFile?  @relation("AdCampaignImage", fields: [imageFileId], references: [id], onDelete: Restrict)
-  approver   Profile?       @relation("AdCampaignApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
-  creator    Profile        @relation("AdCampaignCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  advertiser Advertiser    @relation(fields: [advertiserId], references: [id], onDelete: Restrict)
+  image      UploadedFile? @relation("AdCampaignImage", fields: [imageFileId], references: [id], onDelete: Restrict)
+  approver   Profile?      @relation("AdCampaignApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  creator    Profile       @relation("AdCampaignCreator", fields: [createdBy], references: [id], onDelete: Restrict)
   stats      AdDailyStat[]
 
   @@index([slot, status, startsAt, endsAt], map: "ad_campaigns_live")
@@ -3073,4 +4134,441 @@ model DemoStoredObject {
 
   @@id([area, key])
   @@map("demo_stored_objects")
+}
+
+// ── Developer Brief v3.0, phase V3-0: platform settings and scoring ──
+
+/// Admin-managed platform settings (scoring weights, competition windows,
+/// valuation-gap threshold, call limits, badge thresholds). Append-only: every
+/// save adds a version, and a competition keeps the version it opened with.
+/// No row means the built-in defaults (version 0).
+model PlatformSettingsVersion {
+  version   Int      @id @default(autoincrement())
+  settings  Json
+  note      String?
+  createdAt DateTime @default(now())
+  createdBy String?  @db.Uuid
+
+  @@map("platform_settings_versions")
+}
+
+enum ScoringCompetition {
+  AGENT
+  LEAD_INVESTOR
+  SOLICITOR
+  CO_INVESTOR
+}
+
+/// One run of the scoring engine: the inputs, the weights in force and the
+/// ranked result, kept so every automatic decision can be explained (Brief
+/// §7). Immutable except for one Admin override; never deleted.
+model ScoringRun {
+  id                    String             @id @db.Uuid
+  competition           ScoringCompetition
+  /// The listing or project the competition is for.
+  contextId             String
+  settingsVersion       Int
+  weights               Json
+  entries               Json
+  results               Json
+  winnerEntryId         String?
+  createdAt             DateTime           @default(now())
+  overrideWinnerEntryId String?
+  overrideReason        String?
+  overriddenBy          String?            @db.Uuid
+  overriddenAt          DateTime?
+
+  appeals               ScoringAppeal[]
+  leadCompetitions      LeadCompetition[]
+  solicitorCompetitions SolicitorCompetition[]
+
+  @@index([competition, contextId, createdAt], map: "scoring_runs_context")
+  @@map("scoring_runs")
+}
+
+enum ScoringAppealStatus {
+  OPEN
+  UPHELD
+  REJECTED
+}
+
+/// A member's challenge to their own result in a scoring run; an Admin decides.
+model ScoringAppeal {
+  id           String              @id @db.Uuid
+  runId        String              @db.Uuid
+  appellantId  String              @db.Uuid
+  entryId      String
+  reason       String
+  status       ScoringAppealStatus @default(OPEN)
+  createdAt    DateTime            @default(now())
+  decidedBy    String?             @db.Uuid
+  decidedAt    DateTime?
+  decisionNote String?
+
+  run ScoringRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, appellantId], map: "scoring_appeals_one_per_member")
+  @@index([status, createdAt], map: "scoring_appeals_open")
+  @@map("scoring_appeals")
+}
+
+// ── Developer Brief v3.0, phase V3-2: agent competition (ADR-092) ──
+
+enum AgentCompetitionStatus {
+  /// Agents may send and edit proposals until closesAt.
+  OPEN
+  /// Scored; the Landlord shortlists and chooses.
+  CLOSED
+  /// In flight when competitions shipped: the earlier visit-first rules apply.
+  LEGACY
+}
+
+/// One round of Agents competing for a Landlord listing (Brief §4 step 2).
+/// At most one round per listing is live (endedAt IS NULL). It keeps the
+/// settings version it opened with.
+model AgentCompetition {
+  id              String                 @id @db.Uuid
+  listingId       String                 @db.Uuid
+  status          AgentCompetitionStatus @default(OPEN)
+  opensAt         DateTime               @default(now())
+  closesAt        DateTime
+  settingsVersion Int
+  scoringRunId    String?                @db.Uuid
+  closedAt        DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime               @default(now())
+
+  listing   LandlordListing       @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  proposals AgentProposal[]
+  shortlist AgentShortlistEntry[]
+
+  @@index([listingId, createdAt], map: "agent_competitions_listing")
+  @@index([status, closesAt], map: "agent_competitions_due")
+  @@map("agent_competitions")
+}
+
+/// An Agent the Landlord shortlisted for a free valuation visit: at most
+/// three per round (trigger). Never removed.
+model AgentShortlistEntry {
+  competitionId String   @db.Uuid
+  proposalId    String   @db.Uuid
+  agentId       String   @db.Uuid
+  createdAt     DateTime @default(now())
+
+  competition AgentCompetition @relation(fields: [competitionId], references: [id], onDelete: Restrict)
+  proposal    AgentProposal    @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+
+  @@id([competitionId, proposalId])
+  @@index([agentId], map: "agent_shortlist_agent")
+  @@map("agent_shortlist_entries")
+}
+
+// ── ADR-095: the Solicitor applies and publishes a fee schedule (Brief v3.0 §2, §6) ──
+
+enum SolicitorApplicationStatus {
+  DRAFT
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum SolicitorDocumentKind {
+  SRA_AUTHORISATION
+  INSURANCE_CERTIFICATE
+  FIRM_REGISTRATION
+  OTHER
+}
+
+enum SolicitorFeeScheduleStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum SolicitorFeeItemKind {
+  FEE
+  DISBURSEMENT
+}
+
+/// One per Solicitor account. Approval links it to a panel firm. Server-only.
+model SolicitorApplication {
+  id                String                     @id @db.Uuid
+  profileId         String                     @unique @db.Uuid
+  status            SolicitorApplicationStatus @default(DRAFT)
+  firmName          String?
+  sraFirmNumber     String?
+  sraSolicitorId    String?
+  officeAddress     String?
+  regions           String[]                   @default([])
+  experienceYears   Int?
+  workTypes         String[]                   @default([])
+  insurerName       String?
+  insuranceCoverGBP BigInt?
+  insuranceRenewsOn DateTime?                  @db.Date
+  firmId            String?                    @db.Uuid
+  submittedAt       DateTime?
+  decidedAt         DateTime?
+  decidedBy         String?                    @db.Uuid
+  decisionNote      String?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  profile         Profile                        @relation("SolicitorApplicant", fields: [profileId], references: [id], onDelete: Restrict)
+  decider         Profile?                       @relation("SolicitorApplicationDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
+  firm            SolicitorFirm?                 @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  documents       SolicitorApplicationDocument[]
+  supportMessages SolicitorSupportMessage[]
+
+  @@index([status, submittedAt], map: "solicitor_applications_queue")
+  @@map("solicitor_applications")
+}
+
+/// A firm document uploaded through the secure pipeline; hidden, never deleted.
+model SolicitorApplicationDocument {
+  id            String                @id @db.Uuid
+  applicationId String                @db.Uuid
+  fileId        String                @unique @db.Uuid
+  kind          SolicitorDocumentKind
+  uploadedBy    String                @db.Uuid
+  byAdmin       Boolean               @default(false)
+  removedAt     DateTime?
+  createdAt     DateTime              @default(now())
+
+  application SolicitorApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  file        UploadedFile         @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  uploader    Profile              @relation("SolicitorDocumentUploader", fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@index([applicationId], map: "solicitor_application_documents_app")
+  @@map("solicitor_application_documents")
+}
+
+/// Fee schedule layer 1: dated versions; the latest APPROVED one is published.
+model SolicitorFeeSchedule {
+  id           String                     @id @db.Uuid
+  profileId    String                     @db.Uuid
+  version      Int
+  status       SolicitorFeeScheduleStatus @default(SUBMITTED)
+  note         String?
+  submittedAt  DateTime                   @default(now())
+  decidedAt    DateTime?
+  decidedBy    String?                    @db.Uuid
+  decisionNote String?
+
+  owner   Profile                    @relation("SolicitorFeeScheduleOwner", fields: [profileId], references: [id], onDelete: Restrict)
+  decider Profile?                   @relation("SolicitorFeeScheduleDecider", fields: [decidedBy], references: [id], onDelete: Restrict)
+  items   SolicitorFeeScheduleItem[]
+
+  @@unique([profileId, version])
+  @@index([status, submittedAt], map: "solicitor_fee_schedules_queue")
+  @@map("solicitor_fee_schedules")
+}
+
+model SolicitorFeeScheduleItem {
+  scheduleId String               @db.Uuid
+  position   Int
+  kind       SolicitorFeeItemKind
+  label      String
+  amountGBP  BigInt
+
+  schedule SolicitorFeeSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@id([scheduleId, position])
+  @@map("solicitor_fee_schedule_items")
+}
+
+/// ADR-095: the applicant's support chat with the PropLink team. Never edited.
+model SolicitorSupportMessage {
+  id            String    @id @db.Uuid
+  applicationId String    @db.Uuid
+  authorId      String    @db.Uuid
+  fromAdmin     Boolean
+  body          String
+  createdAt     DateTime  @default(now())
+  readAt        DateTime?
+
+  application SolicitorApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  author      Profile              @relation("SolicitorSupportAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId, createdAt], map: "solicitor_support_messages_thread")
+  @@map("solicitor_support_messages")
+}
+
+// ── Developer Brief v3.0, phase V3-3: Lead Investor competition (ADR-097) ──
+
+enum LeadCompetitionStatus {
+  OPEN
+  CHECKING_FUNDS
+  OFFERING
+  DECIDED
+  FAILED
+}
+
+enum LeadProposalStatus {
+  SUBMITTED
+  WITHDRAWN
+  EXCLUDED
+  OFFERED
+  CONFIRMED
+  DECLINED
+  LAPSED
+}
+
+enum LeadProofStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A round of sealed Lead proposals on a published project. One live round
+/// per project; server-only (RLS on, privileges revoked).
+model LeadCompetition {
+  id                String                @id @db.Uuid
+  projectId         String                @db.Uuid
+  status            LeadCompetitionStatus @default(OPEN)
+  opensAt           DateTime
+  closesAt          DateTime
+  settingsVersion   Int
+  scoringRunId      String?               @db.Uuid
+  offeredProposalId String?               @db.Uuid
+  offerExpiresAt    DateTime?
+  closedAt          DateTime?
+  decidedAt         DateTime?
+  endedAt           DateTime?
+  createdAt         DateTime              @default(now())
+
+  project    InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  scoringRun ScoringRun?     @relation(fields: [scoringRunId], references: [id], onDelete: Restrict)
+  offered    LeadProposal?   @relation("LeadCompetitionOffer", fields: [offeredProposalId], references: [id], onDelete: Restrict)
+  proposals  LeadProposal[]  @relation("LeadCompetitionProposals")
+
+  @@index([status, closesAt], map: "lead_competitions_due")
+  @@map("lead_competitions")
+}
+
+/// One Lead's sealed proposal: plan, budget, timeline, profit split offered to
+/// Co-Investors and proof of funds. Never deleted; frozen once the round closes.
+model LeadProposal {
+  id                         String             @id @db.Uuid
+  competitionId              String             @db.Uuid
+  projectId                  String             @db.Uuid
+  investorId                 String             @db.Uuid
+  plan                       String
+  budgetGBP                  BigInt
+  timelineWeeks              Int
+  coInvestorShareBasisPoints Int
+  proofFileId                String             @db.Uuid
+  proofStatus                LeadProofStatus    @default(PENDING)
+  proofDecidedBy             String?            @db.Uuid
+  proofDecidedAt             DateTime?
+  proofReason                String?
+  status                     LeadProposalStatus @default(SUBMITTED)
+  statusReason               String?
+  submittedAt                DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+  decidedAt                  DateTime?
+
+  competition  LeadCompetition   @relation("LeadCompetitionProposals", fields: [competitionId], references: [id], onDelete: Restrict)
+  project      InvestorProject   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  investor     Profile           @relation("LeadProposalInvestor", fields: [investorId], references: [id], onDelete: Restrict)
+  proofFile    UploadedFile      @relation("LeadProposalProof", fields: [proofFileId], references: [id], onDelete: Restrict)
+  proofDecider Profile?          @relation("LeadProposalProofDecider", fields: [proofDecidedBy], references: [id], onDelete: Restrict)
+  offeredIn    LeadCompetition[] @relation("LeadCompetitionOffer")
+
+  @@unique([competitionId, investorId], map: "lead_proposals_one_per_round")
+  @@index([investorId, submittedAt], map: "lead_proposals_investor")
+  @@map("lead_proposals")
+}
+
+/// ADR-098 (Brief §4 step 13, §8): the 1% platform fee on net profit, recorded
+/// once by the Solicitor at settlement while PLATFORM_FEE_ENABLED is on.
+/// Append-only; the ledger's profit shares add up to net profit less this fee.
+model ProjectPlatformFee {
+  id           String   @id @db.Uuid
+  projectId    String   @unique @db.Uuid
+  saleId       String   @unique @db.Uuid
+  agreementId  String   @db.Uuid
+  netProfitGBP BigInt
+  basisPoints  Int
+  feeGBP       BigInt
+  recordedBy   String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  project   InvestorProject  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  sale      ProjectSale      @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  agreement ProjectAgreement @relation(fields: [agreementId], references: [id], onDelete: Restrict)
+  recorder  Profile          @relation("PlatformFeeRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+
+  @@map("project_platform_fees")
+}
+
+enum SolicitorCompetitionStatus {
+  OPEN
+  DECIDED
+  APPOINTED
+  FAILED
+}
+
+enum SolicitorBidStatus {
+  SUBMITTED
+  WITHDRAWN
+  EXCLUDED
+  APPOINTED
+  NOT_CHOSEN
+}
+
+/// ADR-099 (Brief §4 step 8, §7): a project's Solicitor round. Opens when the
+/// Lead is confirmed; eligible Solicitors confirm a fixed fee and disbursements;
+/// fee and reviews decide, rotation breaks ties; the Admin then appoints.
+model SolicitorCompetition {
+  id              String                     @id @db.Uuid
+  projectId       String                     @db.Uuid
+  status          SolicitorCompetitionStatus @default(OPEN)
+  opensAt         DateTime
+  closesAt        DateTime
+  settingsVersion Int
+  scoringRunId    String?                    @db.Uuid
+  winnerBidId     String?                    @db.Uuid
+  decidedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime                   @default(now())
+
+  project    InvestorProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  scoringRun ScoringRun?     @relation(fields: [scoringRunId], references: [id], onDelete: Restrict)
+  winner     SolicitorBid?   @relation("SolicitorCompetitionWinner", fields: [winnerBidId], references: [id], onDelete: Restrict)
+  bids       SolicitorBid[]  @relation("SolicitorCompetitionBids")
+
+  @@map("solicitor_competitions")
+}
+
+/// ADR-099: a Solicitor's sealed bid (fee layer 2, Brief §6): fixed once bidding closes.
+model SolicitorBid {
+  id                  String             @id @db.Uuid
+  competitionId       String             @db.Uuid
+  projectId           String             @db.Uuid
+  solicitorId         String             @db.Uuid
+  firmId              String             @db.Uuid
+  feeGBP              BigInt
+  disbursementsGBP    BigInt
+  disbursementsNote   String?
+  noConflictConfirmed Boolean
+  status              SolicitorBidStatus @default(SUBMITTED)
+  statusReason        String?
+  conflictRaisedBy    String?            @db.Uuid
+  conflictNote        String?
+  conflictRaisedAt    DateTime?
+  submittedAt         DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  decidedAt           DateTime?
+
+  competition    SolicitorCompetition   @relation("SolicitorCompetitionBids", fields: [competitionId], references: [id], onDelete: Restrict)
+  project        InvestorProject        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  solicitor      Profile                @relation("SolicitorBidder", fields: [solicitorId], references: [id], onDelete: Restrict)
+  firm           SolicitorFirm          @relation(fields: [firmId], references: [id], onDelete: Restrict)
+  conflictRaiser Profile?               @relation("SolicitorBidConflictRaiser", fields: [conflictRaisedBy], references: [id], onDelete: Restrict)
+  wonIn          SolicitorCompetition[] @relation("SolicitorCompetitionWinner")
+
+  @@unique([competitionId, solicitorId], map: "solicitor_bids_one_per_round")
+  @@index([solicitorId], map: "solicitor_bids_solicitor_idx")
+  @@map("solicitor_bids")
 }

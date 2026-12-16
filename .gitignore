@@ -74,3 +74,7 @@ next-env.d.ts
 
 # Local Netlify folder
 .netlify
+
+# The client's Developer Brief v3.0: kept on the developer's machine only,
+# because this repository is public. Ask the owner for a copy.
+/docs/business/PropLink_UK_Developer_Brief_v3.0.pdf

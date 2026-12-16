@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import {
   AdminPermission,
+  CaseOutcome,
   CasePriority,
   CaseStatus,
   CaseSubjectType,
@@ -349,16 +350,30 @@ export async function addCaseEvidence(
   return { ok: true };
 }
 
+/**
+ * ADR-104 (Brief §7): a case about a member is a complaint and needs an
+ * outcome. UPHELD ranks the member behind clean ones in every competition
+ * and removes Top Rated, for the complaint penalty window.
+ */
 export async function resolveCase(
   admin: Actor,
   caseId: string,
   raw: string,
+  outcome?: CaseOutcome | null,
 ): Promise<Result> {
   if (!(await caseManager(admin))) return bad("Case permission required", 403);
   const resolution = clean(raw);
   if (resolution.length < 5 || resolution.length > 2000) {
     return bad("Write the resolution (5 to 2000 characters)");
   }
+  const found = await db.case.findUnique({
+    where: { id: caseId },
+    select: { subjectType: true },
+  });
+  if (!found) return bad("Case not found", 404);
+  const complaint = found.subjectType === CaseSubjectType.USER;
+  if (complaint && !outcome) return bad("Say whether the complaint is upheld");
+  if (!complaint && outcome) return bad("Only a complaint about a member has an outcome");
   try {
     const changed = await db.case.updateMany({
       where: { id: caseId, status: { in: [...WORKING] } },
@@ -367,13 +382,20 @@ export async function resolveCase(
         resolution,
         resolvedBy: admin.profileId,
         resolvedAt: new Date(),
+        outcome: complaint ? outcome : null,
       },
     });
     if (changed.count === 0) return bad("Only an unresolved case can be resolved", 409);
   } catch (error) {
     return refused(error);
   }
-  await event(admin, caseId, "resolved", `Resolved: ${resolution}`);
+  await event(
+    admin,
+    caseId,
+    "resolved",
+    `Resolved${outcome ? ` (complaint ${outcome === CaseOutcome.UPHELD ? "upheld" : "not upheld"})` : ""}: ${resolution}`,
+    outcome ? { outcome } : undefined,
+  );
   return { ok: true };
 }
 
@@ -394,6 +416,7 @@ export async function closeOrReopenCase(
             resolution: null,
             resolvedBy: null,
             resolvedAt: null,
+            outcome: null,
           },
     });
     if (changed.count === 0)

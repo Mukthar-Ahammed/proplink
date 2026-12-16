@@ -61,6 +61,7 @@ export function isPrivateResponsePath(pathname: string): boolean {
     pathname === "/mfa" ||
     pathname === "/messages" ||
     pathname.startsWith("/messages/") ||
+    pathname.startsWith("/calls/") ||
     pathname === "/landlord" ||
     pathname.startsWith("/landlord/") ||
     pathname === "/solicitor" ||

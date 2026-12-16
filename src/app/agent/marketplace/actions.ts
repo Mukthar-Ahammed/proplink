@@ -10,6 +10,11 @@ import {
   withdrawProposal,
   type AgentActor,
 } from "@/services/landlord/marketplace";
+import {
+  cancelVisitAsAgent,
+  markVisitDone,
+  requestVisit,
+} from "@/services/landlord/siteVisits";
 
 export type ProposalState =
   | { kind: "idle" }
@@ -39,6 +44,7 @@ export async function submitProposalAction(
     feePercent: text(formData, "feePercent"),
     feeAmount: text(formData, "feeAmount"),
     contractMonths: text(formData, "contractMonths"),
+    timelineWeeks: text(formData, "timelineWeeks"),
     terms: text(formData, "terms"),
     pitch: text(formData, "pitch"),
   });
@@ -77,4 +83,49 @@ export async function answerQuestionAction(
   if (!result.ok) return { kind: "error", message: result.error };
   revalidatePath(`/agent/marketplace/${text(formData, "listingId")}`);
   return { kind: "done", message: "Answer sent." };
+}
+
+// ── Site visits (ADR-084) ───────────────────────────────────────────────
+
+function refreshVisit(listingId: string) {
+  revalidatePath(`/agent/marketplace/${listingId}`);
+  revalidatePath("/agent/visits");
+}
+
+/** Ask to visit: one to three UK times and an optional note. */
+export async function requestVisitAction(
+  _previous: ProposalState,
+  formData: FormData,
+): Promise<ProposalState> {
+  const agent = await agentActor();
+  if (!agent) return { kind: "error", message: "Sign in as an Agent" };
+  const listingId = text(formData, "listingId");
+  const result = await requestVisit(agent, listingId, {
+    slots: formData.getAll("slot").map(String),
+    message: text(formData, "message"),
+  });
+  if (!result.ok) return { kind: "error", message: result.error };
+  refreshVisit(listingId);
+  return { kind: "done", message: "Visit request sent to the landlord." };
+}
+
+/** Cancel an open request or confirmed visit, or mark a visit as done. */
+export async function visitAction(
+  _previous: ProposalState,
+  formData: FormData,
+): Promise<ProposalState> {
+  const agent = await agentActor();
+  if (!agent) return { kind: "error", message: "Sign in as an Agent" };
+  const visitId = text(formData, "visitId");
+  const intent = text(formData, "intent");
+  const result =
+    intent === "done"
+      ? await markVisitDone(agent, visitId)
+      : await cancelVisitAsAgent(agent, visitId, text(formData, "reason"));
+  if (!result.ok) return { kind: "error", message: result.error };
+  refreshVisit(text(formData, "listingId"));
+  return {
+    kind: "done",
+    message: intent === "done" ? "Marked as visited." : "Visit cancelled.",
+  };
 }

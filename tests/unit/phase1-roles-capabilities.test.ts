@@ -39,7 +39,8 @@ beforeEach(() => {
 });
 
 describe("Phase 1 Task 1: roles cannot be self-assigned", () => {
-  const NON_SELF_SERVE = [Role.AGENT, Role.ADMIN, Role.SOLICITOR, Role.ADVERTISER];
+  // ADR-095: Solicitors apply publicly (Brief v3.0 §3); approval is separate.
+  const NON_SELF_SERVE = [Role.AGENT, Role.ADMIN, Role.ADVERTISER];
 
   it.each(NON_SELF_SERVE)("legacy registration schema rejects %s", (role) => {
     const result = registrationSchema.safeParse({
@@ -214,12 +215,17 @@ describe("Phase 1 Task 2: public registration roles", () => {
     },
   );
 
-  it("exposes Landlord, Investor and Buyer sign-up actions and no others", async () => {
+  it("exposes Landlord, Investor, Buyer and Solicitor sign-up actions and no others", async () => {
     vi.doMock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
     const actions = await import("@/app/(auth)/actions");
     const signups = Object.keys(actions)
       .filter((name) => /^signup/i.test(name))
       .sort();
-    expect(signups).toEqual(["signupBuyer", "signupInvestor", "signupLandlord"]);
+    expect(signups).toEqual([
+      "signupBuyer",
+      "signupInvestor",
+      "signupLandlord",
+      "signupSolicitor",
+    ]);
   });
 });

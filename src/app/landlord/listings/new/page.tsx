@@ -17,13 +17,13 @@ export const metadata = { title: "List a property — PropLink UK" };
 const NEXT_STEPS = [
   {
     icon: <PenIcon />,
-    title: "Add the details",
-    body: "Address, description, known defects, the work needed and what you'd like to happen.",
+    title: "We write the listing for you",
+    body: "From your answers we fill in the area, a title and a description. Check them and change anything you like.",
   },
   {
     icon: <UploadIcon />,
-    title: "Attach your documents",
-    body: "Photos and an ownership document, such as title deeds or the Land Registry title.",
+    title: "Add your ownership document",
+    body: "Title deeds or the Land Registry title. Photos are optional: the agent takes full photos on their visit.",
   },
   {
     icon: <ShieldIcon />,
@@ -32,8 +32,8 @@ const NEXT_STEPS = [
   },
   {
     icon: <EyeIcon />,
-    title: "Verified agents see it",
-    body: "Only PropLink-verified agents, never the public and never search.",
+    title: "Verified agents visit and do the detail",
+    body: "Only PropLink-verified agents see it. You choose who visits; they add the measurements, photos and full survey.",
   },
 ];
 
@@ -45,7 +45,7 @@ export default async function NewLandlordListingPage() {
       <InvestorSectionTitle
         title="List a"
         tail="property"
-        description="Start with a short title. It's saved as a private draft; nobody else sees it until you submit it and PropLink approves it."
+        description="Just the basics: about a minute. It's saved as a private draft; nobody else sees it until you submit it and PropLink approves it."
         action={<ArrowLink href="/landlord/listings">My properties</ArrowLink>}
       />
       <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">

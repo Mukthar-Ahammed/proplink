@@ -267,8 +267,7 @@ export function SubscriptionDialog({
                       checkout step repeats that card details go to Stripe. */}
                   <span className="max-md:hidden">
                     Payment is taken on Stripe&apos;s secure checkout; PropLink never sees
-                    your card details. Chats also need PropLink&apos;s authorisation.
-                    Landlords and Buyers never pay.
+                    your card details. Landlords and Buyers never pay.
                   </span>
                 </p>
               </motion.div>
@@ -411,7 +410,7 @@ function PricingSwitch({
 function WhyPanel() {
   const points = [
     "Browsing, listings and enquiries stay free",
-    "Every chat still needs PropLink's authorisation",
+    "Chat one-to-one with the people on your deals",
     "Cancel any time",
   ];
   return (

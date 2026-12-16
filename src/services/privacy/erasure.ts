@@ -95,7 +95,10 @@ export async function erasureHolds(profileId: string): Promise<ErasureHolds> {
         })
       : 0,
     db.projectSolicitor.count({
-      where: { profileId, status: ProjectSolicitorStatus.ACTIVE },
+      where: {
+        profileId,
+        status: { in: [ProjectSolicitorStatus.ACTIVE, ProjectSolicitorStatus.INVITED] },
+      },
     }),
     db.billingSubscription.count({
       where: {

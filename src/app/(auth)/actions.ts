@@ -154,10 +154,19 @@ export async function signupInvestor(raw: unknown) {
 /**
  * Landlord public sign-up (Phase 1 Task 2). Same fields as Buyer; Landlord
  * identity checks (KYC) come later through the KYC provider (Task 6).
- * There is deliberately no Agent, Admin, Solicitor or Advertiser sign-up action.
+ * There is deliberately no Agent, Admin or Advertiser sign-up action.
  */
 export async function signupLandlord(raw: unknown) {
   return signupAs(Role.LANDLORD, raw);
+}
+
+/**
+ * Solicitor application (ADR-095, Brief v3.0 §3, §6). The account starts with
+ * no project access; the firm details, documents and fee schedule follow in
+ * the portal, and an Admin approves the application.
+ */
+export async function signupSolicitor(raw: unknown) {
+  return signupAs(Role.SOLICITOR, raw);
 }
 
 export async function completeInvestorOnboardingAction(rawType: unknown) {

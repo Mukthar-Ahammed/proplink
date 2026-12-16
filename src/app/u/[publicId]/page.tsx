@@ -6,8 +6,12 @@ import { VerifiedBadge } from "@/components/profiles/VerifiedBadge";
 import { ReportPanel } from "@/components/cases/ReportPanel";
 import { ReviewList } from "@/components/reviews/ReviewList";
 import { StarRating } from "@/components/reviews/StarRating";
+import { SolicitorFirmCard } from "@/components/solicitors/SolicitorFirmCard";
 import { viewProfile } from "@/services/profiles/userProfiles";
+import { solicitorPublicCard } from "@/services/solicitorMembership/membership";
 import { publishedReviewsAbout, ratingSummaries } from "@/services/reviews/reviews";
+import { BadgeList } from "@/components/reputation/BadgeList";
+import { badgesFor, isFeatured } from "@/services/reputation/standing";
 import { createProfilePhotoUrl } from "@/services/uploads/pipeline";
 
 export const dynamic = "force-dynamic";
@@ -58,9 +62,14 @@ export default async function PublicProfilePage({
   }
 
   const named = view.kind !== "anonymous";
-  const [reviews, ratings] = await Promise.all([
+  const [reviews, ratings, firm, badges, featured] = await Promise.all([
     publishedReviewsAbout(view.profileId),
     ratingSummaries([view.profileId]),
+    // ADR-095: an approved Solicitor's firm and published fixed fees.
+    named && view.role === "SOLICITOR" ? solicitorPublicCard(view.profileId) : null,
+    // ADR-104: badges from system data; "Featured" is a subscriber perk.
+    badgesFor([view.profileId]),
+    named ? isFeatured(view.profileId) : false,
   ]);
   const rating = ratings.get(view.profileId) ?? { average: 0, count: 0 };
   return (
@@ -91,6 +100,14 @@ export default async function PublicProfilePage({
             {named && view.headline ? ` · ${view.headline}` : ""}
             {named && view.location ? ` · ${view.location}` : ""}
           </p>
+          {featured && (
+            <p className="mt-1 text-xs font-semibold text-accent" data-testid="featured">
+              Featured member
+            </p>
+          )}
+          <div className="mt-2">
+            <BadgeList badges={badges.get(view.profileId) ?? []} />
+          </div>
           {view.kind === "full" && view.role === "INVESTOR" && (
             <p className="mt-1 text-xs text-muted">
               Visibility:{" "}
@@ -113,6 +130,8 @@ export default async function PublicProfilePage({
           ))}
         </dl>
       </section>
+
+      {firm && <SolicitorFirmCard card={firm} />}
 
       {named && view.specialisms.length > 0 && (
         <section aria-labelledby="specialisms">

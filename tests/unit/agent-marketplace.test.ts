@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// ADR-092: these tests cover listings on the earlier visit-first rules
+// (a LEGACY round). Competition rounds are in agent-competition.test.ts.
+vi.mock("@/services/landlord/agentCompetition", () => ({
+  proposalGate: vi.fn(async () => ({ ok: true, mode: "legacy" })),
+  visitGateMessage: vi.fn(async () => null),
+  chooseGateMessage: vi.fn(async () => null),
+  competitionForAgent: vi.fn(async () => null),
+}));
 vi.mock("@/lib/db", () => ({
   db: {
     profile: { findUnique: vi.fn() },
@@ -24,6 +32,12 @@ vi.mock("@/services/agents/agentMigration", () => ({
 vi.mock("@/services/auth/supabaseAuthService", () => ({ consumeRateLimits: vi.fn() }));
 vi.mock("@/services/notifications/preferences", () => ({ shouldNotify: vi.fn() }));
 vi.mock("@/services/uploads/pipeline", () => ({ createGrantedDownloadLink: vi.fn() }));
+// ADR-084: visit lookups are stubbed; the address rule itself stays real.
+vi.mock("@/services/landlord/siteVisitAccess", async (original) => ({
+  ...(await original<typeof import("@/services/landlord/siteVisitAccess")>()),
+  latestVisit: vi.fn(),
+  hasCompletedVisit: vi.fn(),
+}));
 vi.mock("@/services/chat/threads", () => ({
   ensurePrivateListingThread: vi.fn(),
   closePrivateListingThread: vi.fn(),
@@ -60,10 +74,13 @@ import {
   proposalActionLimits,
   proposalSchema,
   submitProposal,
+  VISIT_FIRST_MESSAGE,
   withdrawProposal,
 } from "@/services/landlord/marketplace";
 import { shouldNotify } from "@/services/notifications/preferences";
 import { createGrantedDownloadLink } from "@/services/uploads/pipeline";
+import { hasCompletedVisit, latestVisit } from "@/services/landlord/siteVisitAccess";
+import { competitionForAgent, proposalGate } from "@/services/landlord/agentCompetition";
 import { ensurePrivateListingThread } from "@/services/chat/threads";
 
 const mockDb = vi.mocked(db, true);
@@ -97,6 +114,8 @@ beforeEach(() => {
   vi.mocked(consumeRateLimits).mockResolvedValue(true);
   vi.mocked(agentCompanyGate).mockResolvedValue({ allowed: true, reason: "verified" });
   vi.mocked(shouldNotify).mockResolvedValue(true);
+  vi.mocked(latestVisit).mockResolvedValue(null);
+  vi.mocked(hasCompletedVisit).mockResolvedValue(true);
   mockDb.profile.findUnique.mockImplementation((async (args: {
     where: { id: string };
   }) =>
@@ -247,6 +266,133 @@ describe("browsing", () => {
       inline: true,
     });
   });
+
+  it("matches location on the postcode district only, never the full postcode (OD-36)", async () => {
+    mockDb.landlordListing.findMany.mockResolvedValue([]);
+    await listMarketplace(AGENT, { location: "LS6 2AB" });
+    const where = mockDb.landlordListing.findMany.mock.calls[0][0]!.where as {
+      OR: Record<string, unknown>[];
+    };
+    const postcodeMatch = where.OR.find((condition) => "postcode" in condition);
+    expect(postcodeMatch).toEqual({
+      postcode: { startsWith: "LS6 ", mode: "insensitive" },
+    });
+  });
+
+  describe("address on acceptance (OD-36/OD-37)", () => {
+    const base = {
+      id: LISTING,
+      title: "t",
+      addressLine1: "12 Mill Lane",
+      city: "Leeds",
+      postcode: "LS6 2AB",
+      files: [],
+    };
+
+    it.each([
+      ["no proposal", []],
+      [
+        "a proposal sent after the rule",
+        [{ status: "SUBMITTED", addressGrandfathered: false }],
+      ],
+      [
+        "a withdrawn older proposal",
+        [{ status: "WITHDRAWN", addressGrandfathered: true }],
+      ],
+    ])("hides the street and full postcode with %s", async (_label, proposals) => {
+      mockDb.landlordListing.findFirst.mockResolvedValue({ ...base, proposals } as never);
+      const result = await getMarketplaceListing(AGENT, LISTING);
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          addressVisible: false,
+          addressLine1: null,
+          postcode: null,
+          district: "LS6",
+          city: "Leeds",
+        },
+      });
+      expect(JSON.stringify(result)).not.toMatch(/Mill Lane|2AB/);
+    });
+
+    const visit = (status: string) => ({
+      id: "v1",
+      status,
+      proposedSlots: [],
+      confirmedSlot: new Date("2026-12-01T10:00:00Z"),
+      agentMessage: null,
+      accessNotes: "Key safe 1234",
+      responseReason: null,
+      respondedAt: null,
+      completedAt: null,
+      disputedAt: null,
+      createdAt: new Date(),
+    });
+
+    it("shows it once the landlord accepts this agent's visit (ADR-084)", async () => {
+      mockDb.landlordListing.findFirst.mockResolvedValue({
+        ...base,
+        proposals: [],
+      } as never);
+      vi.mocked(latestVisit).mockResolvedValue(visit("CONFIRMED") as never);
+      expect(await getMarketplaceListing(AGENT, LISTING)).toMatchObject({
+        ok: true,
+        data: {
+          addressVisible: true,
+          addressLine1: "12 Mill Lane",
+          postcode: "LS6 2AB",
+          myVisit: { status: "CONFIRMED", accessNotes: "Key safe 1234" },
+        },
+      });
+      expect(latestVisit).toHaveBeenCalledWith(AGENT.profileId, LISTING);
+    });
+
+    it.each(["REQUESTED", "DECLINED", "CANCELLED", "EXPIRED", "NO_SHOW"])(
+      "keeps it hidden, with no access notes, for a %s visit",
+      async (status) => {
+        mockDb.landlordListing.findFirst.mockResolvedValue({
+          ...base,
+          proposals: [],
+        } as never);
+        vi.mocked(latestVisit).mockResolvedValue(visit(status) as never);
+        const result = await getMarketplaceListing(AGENT, LISTING);
+        expect(result).toMatchObject({
+          ok: true,
+          data: { addressVisible: false, myVisit: { accessNotes: null } },
+        });
+        expect(JSON.stringify(result)).not.toMatch(/Mill Lane|2AB|1234/);
+      },
+    );
+
+    it("keeps it after the visit until the agent's proposal is withdrawn or declined", async () => {
+      vi.mocked(latestVisit).mockResolvedValue(visit("COMPLETED") as never);
+      mockDb.landlordListing.findFirst.mockResolvedValue({
+        ...base,
+        proposals: [{ status: "SUBMITTED", addressGrandfathered: false }],
+      } as never);
+      expect(await getMarketplaceListing(AGENT, LISTING)).toMatchObject({
+        data: { addressVisible: true },
+      });
+      mockDb.landlordListing.findFirst.mockResolvedValue({
+        ...base,
+        proposals: [{ status: "WITHDRAWN", addressGrandfathered: false }],
+      } as never);
+      expect(await getMarketplaceListing(AGENT, LISTING)).toMatchObject({
+        data: { addressVisible: false, postcode: null },
+      });
+    });
+
+    it("shows it to an agent whose proposal was already open when the rule shipped", async () => {
+      mockDb.landlordListing.findFirst.mockResolvedValue({
+        ...base,
+        proposals: [{ status: "SUBMITTED", addressGrandfathered: true }],
+      } as never);
+      expect(await getMarketplaceListing(AGENT, LISTING)).toMatchObject({
+        ok: true,
+        data: { addressVisible: true, addressLine1: "12 Mill Lane", postcode: "LS6 2AB" },
+      });
+    });
+  });
 });
 
 describe("proposals", () => {
@@ -274,6 +420,28 @@ describe("proposals", () => {
       status: 404,
     });
     expect(mockDb.agentProposal.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a proposal before a completed site visit (OD-39)", async () => {
+    vi.mocked(hasCompletedVisit).mockResolvedValue(false);
+    expect(await submitProposal(AGENT, LISTING, VALID)).toMatchObject({
+      ok: false,
+      status: 409,
+      error: VISIT_FIRST_MESSAGE,
+    });
+    expect(hasCompletedVisit).toHaveBeenCalledWith(AGENT.profileId, LISTING);
+    expect(mockDb.agentProposal.create).not.toHaveBeenCalled();
+  });
+
+  it("lets a proposal open before the visit rule be edited without a visit (OD-37)", async () => {
+    vi.mocked(hasCompletedVisit).mockResolvedValue(false);
+    mockDb.agentProposal.findUnique.mockResolvedValue({
+      id: PROPOSAL,
+      status: AgentProposalStatus.SUBMITTED,
+      addressGrandfathered: true,
+    } as never);
+    mockDb.agentProposal.updateMany.mockResolvedValue({ count: 1 });
+    expect(await submitProposal(AGENT, LISTING, VALID)).toMatchObject({ ok: true });
   });
 
   it("creates a proposal, audits it and emails the Landlord", async () => {
@@ -435,5 +603,126 @@ describe("Landlord questions and decisions", () => {
       status: 409,
     });
     void QUESTION;
+  });
+});
+
+/** Developer Brief v3.0 §4 step 2 (ADR-092): proposals in a competition round. */
+describe("proposals in a competition round", () => {
+  const ROUND = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const inRound = (minFeeBasisPoints = 0) =>
+    vi.mocked(proposalGate).mockResolvedValue({
+      ok: true,
+      mode: "round",
+      roundId: ROUND,
+      minFeeBasisPoints,
+    });
+  const TIMED = { ...VALID, timelineWeeks: "26" };
+
+  it("needs no site visit first, and records the round and the timeline", async () => {
+    inRound();
+    vi.mocked(hasCompletedVisit).mockResolvedValue(false);
+    const result = await submitProposal(AGENT, LISTING, TIMED);
+    expect(result).toMatchObject({ ok: true, data: { created: true } });
+    expect(mockDb.agentProposal.create.mock.calls[0][0].data).toMatchObject({
+      competitionId: ROUND,
+      timelineWeeks: 26,
+    });
+  });
+
+  it("requires a timeline and respects the minimum fee", async () => {
+    inRound(200);
+    expect(await submitProposal(AGENT, LISTING, VALID)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Timeline/),
+    });
+    expect(await submitProposal(AGENT, LISTING, TIMED)).toMatchObject({
+      ok: false,
+      error: "Fee: the minimum is 2%",
+    });
+    // A fixed fee is not a percentage, so the floor does not apply to it.
+    const fixed = { ...TIMED, feeType: "FIXED", feeAmount: "3000" };
+    expect(await submitProposal(AGENT, LISTING, fixed)).toMatchObject({ ok: true });
+  });
+
+  it("refuses offers once the round has closed", async () => {
+    vi.mocked(proposalGate).mockResolvedValue({
+      ok: false,
+      error: "Offers for this property have closed; the landlord is choosing",
+      status: 409,
+    });
+    expect(await submitProposal(AGENT, LISTING, TIMED)).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    expect(mockDb.agentProposal.create).not.toHaveBeenCalled();
+  });
+
+  it("lets an agent declined in an earlier round offer again, but not in the same round", async () => {
+    inRound();
+    mockDb.agentProposal.findUnique.mockResolvedValue({
+      id: PROPOSAL,
+      status: AgentProposalStatus.DECLINED,
+      addressGrandfathered: false,
+      competitionId: "an-earlier-round",
+    } as never);
+    expect(await submitProposal(AGENT, LISTING, TIMED)).toMatchObject({ ok: true });
+    expect(mockDb.agentProposal.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id: PROPOSAL, status: AgentProposalStatus.DECLINED },
+      data: {
+        status: AgentProposalStatus.SUBMITTED,
+        competitionId: ROUND,
+        declinedAt: null,
+      },
+    });
+
+    mockDb.agentProposal.findUnique.mockResolvedValue({
+      id: PROPOSAL,
+      status: AgentProposalStatus.DECLINED,
+      addressGrandfathered: false,
+      competitionId: ROUND,
+    } as never);
+    expect(await submitProposal(AGENT, LISTING, TIMED)).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+  });
+
+  it("opens the offer form and closes visit requests until the agent is shortlisted", async () => {
+    mockDb.landlordListing.findFirst.mockResolvedValue({
+      id: LISTING,
+      title: "Derelict terrace",
+      addressLine1: "1 High Street",
+      postcode: "LS1 1AA",
+      files: [],
+      proposals: [],
+    } as never);
+    vi.mocked(hasCompletedVisit).mockResolvedValue(false);
+    vi.mocked(competitionForAgent).mockResolvedValue({
+      phase: "open",
+      closesAt: new Date("2026-12-09T12:00:00Z"),
+      offers: 3,
+      shortlisted: false,
+      own: null,
+    });
+    const open = await getMarketplaceListing(AGENT, LISTING);
+    expect(open.ok && open.data).toMatchObject({
+      canPropose: true,
+      canRequestVisit: false,
+      addressVisible: false,
+      competition: { offers: 3 },
+    });
+
+    vi.mocked(competitionForAgent).mockResolvedValue({
+      phase: "closed",
+      closesAt: new Date("2026-12-09T12:00:00Z"),
+      offers: 3,
+      shortlisted: true,
+      own: null,
+    });
+    const shortlisted = await getMarketplaceListing(AGENT, LISTING);
+    expect(shortlisted.ok && shortlisted.data).toMatchObject({
+      canPropose: false,
+      canRequestVisit: true,
+    });
   });
 });

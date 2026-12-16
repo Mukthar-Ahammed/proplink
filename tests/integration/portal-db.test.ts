@@ -9,6 +9,7 @@ import {
   type Person,
   retirePeople,
 } from "../helpers/project-fixtures";
+import { legacyLead } from "../helpers/lead-competition-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -51,11 +52,6 @@ import {
   getLandlordProject,
   listLandlordProjects,
 } from "@/services/projects/landlordView";
-import {
-  decideNomination,
-  nominateLead,
-  respondToNomination,
-} from "@/services/projects/lead";
 import { createPledge } from "@/services/projects/pledges";
 import {
   expressInterest,
@@ -95,12 +91,9 @@ async function project(open = false) {
   if (!published.ok) throw new Error(published.error);
   const projectId = published.data.projectId;
   if (!open) return { ...chain, projectId, lead: null as Person | null };
-  const lead = await person(client, "INVESTOR");
-  await expressInterest(as(lead, Role.INVESTOR), projectId);
-  const n = await nominateLead(as(chain.agent, Role.AGENT), projectId, lead.profileId);
-  if (!n.ok) throw new Error(n.error);
-  await respondToNomination(as(lead, Role.INVESTOR), n.data.nominationId, true);
-  await decideNomination(as(chain.admin, Role.ADMIN), n.data.nominationId, true);
+  // Direct pledging from the portal: a nominated (legacy) Lead's project
+  // (under a competition Lead Co-Investors join by offer, ADR-103).
+  const lead: Person | null = await legacyLead(client, projectId, chain);
   return { ...chain, projectId, lead };
 }
 
@@ -235,7 +228,7 @@ describe.skipIf(!hasDb)("project Q&A", () => {
 });
 
 describe.skipIf(!hasDb)("project chats (Agent ↔ Investor, Lead ↔ Co-Investor)", () => {
-  it("open only for the project's investors, with Admin authorisation", async () => {
+  it("open only for the project's investors, once an Admin authorises them", async () => {
     const chain = await project(true);
     const investor = await member(chain.projectId);
     const outsider = await person(client, "INVESTOR");
@@ -254,16 +247,25 @@ describe.skipIf(!hasDb)("project chats (Agent ↔ Investor, Lead ↔ Co-Investor
     );
     if (!started.ok) throw new Error(started.error);
     const threadId = started.threadId;
-    // Pending until Admin authorises.
+    // Brief v3.0 §9 (ADR-096): the chat waits for an Admin.
     expect(
       await sendMessage(viewer(investor, Role.INVESTOR), threadId, {
-        body: "Hello",
+        body: "Too early",
         clientMessageId: randomUUID(),
       }),
     ).toMatchObject({ ok: false });
+    const admin = await person(client, "ADMIN");
     expect(
-      await decideThreads(as(chain.admin, Role.ADMIN), [threadId], "APPROVE"),
-    ).toMatchObject({ ok: true, decided: 1 });
+      await decideThreads(
+        {
+          profileId: admin.profileId,
+          legacyUserId: admin.legacyUserId,
+          role: Role.ADMIN,
+        },
+        [threadId],
+        "APPROVE",
+      ),
+    ).toEqual({ ok: true, decided: 1 });
     expect(
       await sendMessage(viewer(investor, Role.INVESTOR), threadId, {
         body: "Is the survey available?",
@@ -322,6 +324,14 @@ describe.skipIf(!hasDb)("project chats (Agent ↔ Investor, Lead ↔ Co-Investor
     const lead = chain.lead!;
     const co = await member(chain.projectId);
     const pledger = await person(client, "INVESTOR");
+    // ADR-088: the Lead pledges first.
+    const anchored = await createPledge(
+      as(lead, Role.INVESTOR),
+      chain.projectId,
+      "10000",
+      randomUUID(),
+    );
+    if (!anchored.ok) throw new Error(anchored.error);
     const pledged = await createPledge(
       as(pledger, Role.INVESTOR),
       chain.projectId,
@@ -384,6 +394,14 @@ describe.skipIf(!hasDb)("the Landlord's project view (Task 3a)", () => {
   it("shows only the Landlord's own project and no investor data", async () => {
     const chain = await project(true);
     const investor = await person(client, "INVESTOR", { name: "Secret Investor Name" });
+    // ADR-088: the Lead pledges first.
+    const anchored = await createPledge(
+      as(chain.lead!, Role.INVESTOR),
+      chain.projectId,
+      "10000",
+      randomUUID(),
+    );
+    if (!anchored.ok) throw new Error(anchored.error);
     const pledge = await createPledge(
       as(investor, Role.INVESTOR),
       chain.projectId,

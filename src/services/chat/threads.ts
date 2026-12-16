@@ -25,11 +25,13 @@ import { coInvestorAlias, isProjectMember } from "@/services/projects/community"
 import { photoUrlsFor } from "@/services/profiles/userProfiles";
 
 /**
- * Chat threads and their authorisation (Phase 3 Task 2, ADR-043). A chat is
- * one-to-one and bound to a context. It opens only when Admin has authorised
- * it (except Buyer ↔ Agent, OD-15) AND every participant who must pay has an
- * active subscription (or is in grace); both are checked on every send. A
- * lapsed subscription makes the thread read-only until renewal.
+ * Chat threads (Phase 3 Task 2, ADR-043, ADR-089, ADR-096). A chat is
+ * one-to-one and bound to a context. The business relationship asks for it
+ * and it opens once an Admin authorises it (Brief v3.0 §9, ADR-096).
+ * Sending needs every participant who must pay to have an active
+ * subscription (or be in grace), checked on every send. A lapsed
+ * subscription makes the thread read-only until renewal. Admin can still
+ * revoke a chat and reads reported chats.
  */
 
 export type Viewer = { profileId: string; role: Role };
@@ -79,10 +81,35 @@ export async function threadAccess(
   if (!isA && !isB) return { ok: false, status: 404 };
   const counterpartId = isA ? thread.participantB : thread.participantA;
 
+  // ADR-100: a Solicitor chat is a record for both sides. It is read-only
+  // once closed, once the project closes or once the Solicitor's workspace
+  // closes; neither side loses the history.
+  if (thread.pairType === ChatPairType.SOLICITOR_PARTY) {
+    const live =
+      thread.status !== ChatThreadStatus.CLOSED &&
+      (await solicitorChatLive(
+        thread.contextId,
+        thread.participantA,
+        thread.participantB,
+      ));
+    if (!live) {
+      return {
+        ok: true,
+        thread,
+        state: "closed",
+        canRead: true,
+        canSend: false,
+        blocked: "closed",
+        counterpartId,
+      };
+    }
+  }
+
   // Phase 4 (ADR-046): a project chat lasts while participant B is one of the
   // project's investors; after that B loses it and A keeps the history.
   const lapsedMember =
     thread.contextType === ChatContextType.PROJECT &&
+    thread.pairType !== ChatPairType.SOLICITOR_PARTY &&
     thread.status !== ChatThreadStatus.CLOSED &&
     !(await isProjectMember(thread.contextId, thread.participantB));
   if (lapsedMember) {
@@ -147,6 +174,66 @@ export async function threadAccess(
   };
 }
 
+/**
+ * Developer Brief v3.0 §9 (Confirmed; ADR-096, reversing ADR-089 for new
+ * pairs): a chat opens only with Admin authorisation. A new pair waits in the
+ * Admin queue (/admin/chats); threads already open stay open.
+ */
+const awaitingAdmin = () => ({
+  status: ChatThreadStatus.PENDING,
+  requiresAuthorization: true,
+  authorizedAt: null,
+  closedAt: null,
+  closedReason: null,
+});
+const openNow = () => ({
+  status: ChatThreadStatus.AUTHORIZED,
+  authorizedAt: new Date(),
+  closedAt: null,
+  closedReason: null,
+});
+
+/**
+ * A closed thread asked for again reopens straight away only if PropLink's
+ * last decision on it was an approval; after a refusal or a revocation (or
+ * if it was never approved) it goes back to the Admin.
+ */
+async function reopenState(tx: Prisma.TransactionClient, threadId: string) {
+  const last = await tx.chatAuthorization.findFirst({
+    where: {
+      threadId,
+      action: {
+        in: [
+          ChatAuthorizationAction.APPROVED,
+          ChatAuthorizationAction.REJECTED,
+          ChatAuthorizationAction.REVOKED,
+        ],
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { action: true },
+  });
+  return last?.action === ChatAuthorizationAction.APPROVED ? openNow() : awaitingAdmin();
+}
+
+/** Opens a new thread awaiting PropLink, or reopens a closed one. */
+async function reopen(threadId: string, actorId: string | null, reason: string) {
+  await db.$transaction(async (tx) => {
+    const state = await reopenState(tx, threadId);
+    await tx.chatThread.update({ where: { id: threadId }, data: state });
+    await record(tx, threadId, ChatAuthorizationAction.REOPENED, actorId, reason);
+    if (state.status === ChatThreadStatus.PENDING) {
+      await record(
+        tx,
+        threadId,
+        ChatAuthorizationAction.REQUESTED,
+        actorId,
+        "Waiting for PropLink",
+      );
+    }
+  });
+}
+
 async function record(
   tx: Prisma.TransactionClient | typeof db,
   threadId: string,
@@ -162,15 +249,15 @@ async function record(
 // ── Creation and closure (driven by the context's relationships) ────────
 
 /**
- * Q10: an Agent's proposal (the interest step) creates a pending
- * Landlord ↔ Agent thread for Admin authorisation. Idempotent; a closed
- * thread is reopened as pending (and needs authorising again).
+ * Q10: an Agent's proposal (the interest step) opens the Landlord ↔ Agent
+ * thread, which waits for Admin authorisation (ADR-096). Idempotent; a
+ * closed thread is reopened (see `reopenState`).
  */
 export async function ensurePrivateListingThread(input: {
   listingId: string;
   landlordId: string;
   agentId: string;
-  /** Why a closed thread reopens (it then waits for Admin authorisation). */
+  /** Why a closed thread reopens. */
   reopenReason?: string;
 }): Promise<string> {
   const key = {
@@ -184,19 +271,7 @@ export async function ensurePrivateListingThread(input: {
   });
   if (existing) {
     if (existing.status === ChatThreadStatus.CLOSED) {
-      await db.$transaction(async (tx) => {
-        await tx.chatThread.update({
-          where: { id: existing.id },
-          data: { status: ChatThreadStatus.PENDING, closedAt: null, closedReason: null },
-        });
-        await record(
-          tx,
-          existing.id,
-          ChatAuthorizationAction.REOPENED,
-          null,
-          input.reopenReason ?? "Proposal sent again",
-        );
-      });
+      await reopen(existing.id, null, input.reopenReason ?? "Proposal sent again");
     }
     return existing.id;
   }
@@ -208,7 +283,7 @@ export async function ensurePrivateListingThread(input: {
           id,
           ...key,
           pairType: ChatPairType.LANDLORD_AGENT,
-          requiresAuthorization: true,
+          ...awaitingAdmin(),
         },
       });
       await record(
@@ -265,8 +340,9 @@ export async function closePrivateListingThread(
 
 /**
  * Buyer ↔ Agent on a live retail listing (Task 7; OD-15 default: no Admin
- * authorisation; the Buyer never pays, the Agent needs a subscription to
- * send). Returns the thread, creating it open if new.
+ * authorisation was replaced by Brief v3.0 §9, ADR-096: the thread waits for
+ * PropLink; the Buyer never pays, the Agent needs a subscription to send).
+ * Returns the thread, creating it if new.
  */
 export async function ensureRetailThread(
   buyer: Viewer,
@@ -317,17 +393,15 @@ export async function ensureRetailThread(
           id,
           ...key,
           pairType: ChatPairType.BUYER_AGENT,
-          requiresAuthorization: false,
-          status: ChatThreadStatus.AUTHORIZED,
-          authorizedAt: new Date(),
+          ...awaitingAdmin(),
         },
       });
       await record(
         tx,
         id,
-        ChatAuthorizationAction.APPROVED,
-        null,
-        "Buyer enquiry (no authorisation needed)",
+        ChatAuthorizationAction.REQUESTED,
+        buyer.profileId,
+        "Buyer enquiry",
       );
     });
     return { ok: true, threadId: id };
@@ -344,8 +418,8 @@ export async function ensureRetailThread(
 
 /**
  * Phase 4 (ADR-046): PROJECT threads. Agent ↔ Investor (deal enquiries and
- * updates) and Lead ↔ Co-Investor, each pending until Admin authorises and
- * then open only while both sides' subscriptions are active. The investor
+ * updates) and Lead ↔ Co-Investor. Each opens once an Admin authorises it
+ * (ADR-096) and can send only while both sides' subscriptions are active. The investor
  * side (participant B) must be one of the project's investors; the database
  * checks the same. `with`: "agent" or "lead" when an investor asks, or the
  * investor's profile id when the project's Agent or Lead asks.
@@ -424,19 +498,7 @@ export async function ensureProjectThread(
   });
   if (existing) {
     if (existing.status === ChatThreadStatus.CLOSED) {
-      await db.$transaction(async (tx) => {
-        await tx.chatThread.update({
-          where: { id: existing.id },
-          data: { status: ChatThreadStatus.PENDING, closedAt: null, closedReason: null },
-        });
-        await record(
-          tx,
-          existing.id,
-          ChatAuthorizationAction.REOPENED,
-          viewer.profileId,
-          "Asked again",
-        );
-      });
+      await reopen(existing.id, viewer.profileId, "Asked again");
     }
     return { ok: true, threadId: existing.id };
   }
@@ -444,7 +506,7 @@ export async function ensureProjectThread(
   try {
     await db.$transaction(async (tx) => {
       await tx.chatThread.create({
-        data: { id, ...key, pairType: pair.pairType, requiresAuthorization: true },
+        data: { id, ...key, pairType: pair.pairType, ...awaitingAdmin() },
       });
       await record(
         tx,
@@ -452,6 +514,176 @@ export async function ensureProjectThread(
         ChatAuthorizationAction.REQUESTED,
         viewer.profileId,
         "Project chat requested",
+      );
+    });
+    return { ok: true, threadId: id };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const raced = await db.chatThread.findUnique({
+        where: { contextType_contextId_participantA_participantB: key },
+      });
+      if (raced) return { ok: true, threadId: raced.id };
+    }
+    throw error;
+  }
+}
+
+// ── Solicitor chats (ADR-100) ──────────────────────────────────────────
+
+export type SolicitorChatRole = "LANDLORD" | "AGENT" | "LEAD" | "CO_INVESTOR" | "BUYER";
+
+/**
+ * Brief v3.0 §6: the people of a project who may chat with its Solicitor,
+ * with their role. The Buyer is the one whose offer on the project's resale
+ * listing was accepted. Mirrors the database rule.
+ */
+export async function solicitorChatParties(
+  projectId: string,
+): Promise<{ profileId: string; role: SolicitorChatRole; name: string | null }[]> {
+  if (!z.uuid().safeParse(projectId).success) return [];
+  const project = await db.investorProject.findUnique({
+    where: { id: projectId },
+    select: {
+      agentId: true,
+      leadInvestorId: true,
+      listing: { select: { ownerId: true } },
+      retailListing: { select: { propertyId: true } },
+    },
+  });
+  if (!project) return [];
+  const parties = new Map<string, SolicitorChatRole>();
+  parties.set(project.listing.ownerId, "LANDLORD");
+  parties.set(project.agentId, "AGENT");
+  if (project.leadInvestorId) parties.set(project.leadInvestorId, "LEAD");
+  // Investors of the project, as `proplink_project_member` counts them.
+  const [interests, pledges] = await Promise.all([
+    db.projectInterest.findMany({
+      where: { projectId, withdrawnAt: null },
+      select: { investorId: true },
+    }),
+    db.projectPledge.findMany({
+      where: { projectId, status: { in: ["PLEDGED", "BINDING"] } },
+      select: { investorId: true },
+    }),
+  ]);
+  for (const member of [...interests, ...pledges]) {
+    if (!parties.has(member.investorId)) parties.set(member.investorId, "CO_INVESTOR");
+  }
+  if (project.retailListing) {
+    const accepted = await db.offer.findMany({
+      where: { propertyId: project.retailListing.propertyId, status: "ACCEPTED" },
+      select: { buyerUserId: true },
+    });
+    const buyers = await db.profile.findMany({
+      where: { legacyUserId: { in: accepted.map((offer) => offer.buyerUserId) } },
+      select: { id: true },
+    });
+    for (const buyer of buyers) {
+      if (!parties.has(buyer.id)) parties.set(buyer.id, "BUYER");
+    }
+  }
+  const profiles = await db.profile.findMany({
+    where: { id: { in: [...parties.keys()] }, active: true },
+    select: { id: true, name: true },
+  });
+  return profiles.map((profile) => ({
+    profileId: profile.id,
+    role: parties.get(profile.id)!,
+    name: profile.name,
+  }));
+}
+
+/** The project's ACTIVE Solicitor, or null (chats open only after appointment). */
+async function activeSolicitorOf(projectId: string): Promise<string | null> {
+  const row = await db.projectSolicitor.findFirst({
+    where: {
+      projectId,
+      status: "ACTIVE",
+      profileId: { not: null },
+      project: { status: { not: "CLOSED" } },
+    },
+    select: { profileId: true },
+  });
+  return row?.profileId ?? null;
+}
+
+/** True when the viewer is a party of the project and its Solicitor is appointed. */
+export async function canMessageSolicitor(viewer: Viewer, projectId: string) {
+  if (viewer.role === Role.SOLICITOR || viewer.role === Role.ADMIN) return false;
+  if (!z.uuid().safeParse(projectId).success) return false;
+  if (!(await activeSolicitorOf(projectId))) return false;
+  return (await solicitorChatParties(projectId)).some(
+    (p) => p.profileId === viewer.profileId,
+  );
+}
+
+async function solicitorChatLive(
+  projectId: string,
+  solicitorId: string,
+  partyId: string,
+) {
+  if ((await activeSolicitorOf(projectId)) !== solicitorId) return false;
+  return (await solicitorChatParties(projectId)).some((p) => p.profileId === partyId);
+}
+
+/**
+ * Brief v3.0 §6, §9 (ADR-100): a party asks to chat with the project's
+ * Solicitor, or the Solicitor with one of the project's parties. One-to-one,
+ * only after appointment, only with this project's Solicitor; it waits for
+ * Admin authorisation like every new chat (ADR-096).
+ */
+export async function ensureSolicitorThread(
+  viewer: Viewer,
+  projectId: string,
+  partyId?: string,
+): Promise<
+  { ok: true; threadId: string } | { ok: false; error: string; status: number }
+> {
+  if (!z.uuid().safeParse(projectId).success) return bad("Project not found", 404);
+  const solicitorId = await activeSolicitorOf(projectId);
+  const parties = await solicitorChatParties(projectId);
+  let participantB: string;
+  if (viewer.role === Role.SOLICITOR) {
+    // Only the project's ACTIVE Solicitor (never one of another project).
+    if (solicitorId !== viewer.profileId) return bad("Project not found", 404);
+    if (!partyId || !parties.some((party) => party.profileId === partyId)) {
+      return bad("That person is not part of this project", 404);
+    }
+    participantB = partyId;
+  } else {
+    if (!parties.some((party) => party.profileId === viewer.profileId)) {
+      return bad("Project not found", 404);
+    }
+    if (!solicitorId) return bad("This project has no Solicitor appointed yet", 409);
+    participantB = viewer.profileId;
+  }
+  const key = {
+    contextType: ChatContextType.PROJECT,
+    contextId: projectId,
+    participantA: solicitorId!,
+    participantB,
+  };
+  const existing = await db.chatThread.findUnique({
+    where: { contextType_contextId_participantA_participantB: key },
+  });
+  if (existing) {
+    if (existing.status === ChatThreadStatus.CLOSED) {
+      await reopen(existing.id, viewer.profileId, "Asked again");
+    }
+    return { ok: true, threadId: existing.id };
+  }
+  const id = randomUUID();
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.chatThread.create({
+        data: { id, ...key, pairType: ChatPairType.SOLICITOR_PARTY, ...awaitingAdmin() },
+      });
+      await record(
+        tx,
+        id,
+        ChatAuthorizationAction.REQUESTED,
+        viewer.profileId,
+        "Solicitor chat requested",
       );
     });
     return { ok: true, threadId: id };
@@ -532,6 +764,8 @@ export async function listThreadsFor(viewer: Viewer) {
       OR: [
         { participantA: viewer.profileId },
         { participantB: viewer.profileId, status: { not: ChatThreadStatus.CLOSED } },
+        // ADR-100: both sides keep a closed Solicitor chat as a record.
+        { participantB: viewer.profileId, pairType: ChatPairType.SOLICITOR_PARTY },
       ],
     },
     orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
@@ -636,6 +870,13 @@ export async function contextTitles(
 
 type AdminActor = { profileId: string; legacyUserId: string; role: Role };
 
+/** Chats waiting for Admin authorisation, for the dashboard (ADR-096). */
+export async function countPendingThreads(): Promise<number> {
+  return db.chatThread.count({
+    where: { status: ChatThreadStatus.PENDING, requiresAuthorization: true },
+  });
+}
+
 export async function listPendingThreads() {
   const threads = await db.chatThread.findMany({
     where: { status: ChatThreadStatus.PENDING, requiresAuthorization: true },
@@ -647,6 +888,7 @@ export async function listPendingThreads() {
     },
   });
   const titles = await contextTitles(threads);
+  // The opening message is shown to the deciding Admin (ADR-096).
   return threads.map((thread) => ({
     ...thread,
     title: titles.get(`${thread.contextType}:${thread.contextId}`) ?? "Conversation",
@@ -683,14 +925,43 @@ export async function decideThreads(
   const now = new Date();
   for (const id of ids.data) {
     const changed = await db.$transaction(async (tx) => {
+      const waiting = await tx.chatThread.findFirst({
+        where: { id, status: ChatThreadStatus.PENDING },
+        select: { openingMessage: true, openingFrom: true },
+      });
       const result = await tx.chatThread.updateMany({
         where: { id, status: ChatThreadStatus.PENDING },
         data:
           decision === "APPROVE"
-            ? { status: ChatThreadStatus.AUTHORIZED, authorizedAt: now }
-            : { status: ChatThreadStatus.CLOSED, closedAt: now, closedReason: reason },
+            ? {
+                status: ChatThreadStatus.AUTHORIZED,
+                authorizedAt: now,
+                openingMessage: null,
+                openingFrom: null,
+                ...(waiting?.openingMessage ? { lastMessageAt: now } : {}),
+              }
+            : {
+                status: ChatThreadStatus.CLOSED,
+                closedAt: now,
+                closedReason: reason,
+                openingMessage: null,
+                openingFrom: null,
+              },
       });
       if (result.count === 0) return false;
+      // ADR-096: the message held while the chat waited becomes its first.
+      if (decision === "APPROVE" && waiting?.openingMessage && waiting.openingFrom) {
+        await tx.chatThreadMessage.create({
+          data: {
+            id: randomUUID(),
+            threadId: id,
+            senderId: waiting.openingFrom,
+            body: waiting.openingMessage,
+            clientMessageId: `opening-${id}`,
+            createdAt: now,
+          },
+        });
+      }
       await record(
         tx,
         id,

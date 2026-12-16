@@ -9,6 +9,7 @@ import {
   type Person,
   retirePeople,
 } from "../helpers/project-fixtures";
+import { eligibleLead } from "../helpers/lead-competition-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -82,6 +83,27 @@ async function interestedInvestor(projectId: string, options = {}) {
   const result = await expressInterest(as(investor, Role.INVESTOR), projectId);
   if (!result.ok) throw new Error(result.error);
   return investor;
+}
+
+/**
+ * A project that started under Agent nomination before ADR-097 (one earlier
+ * nomination, withdrawn): it finishes under the old rule (OD-13), so the
+ * nomination and portal rules below still apply to it.
+ */
+async function legacyProject() {
+  const chain = await published();
+  const earlier = await interestedInvestor(chain.projectId);
+  const id = randomUUID();
+  await client.query(
+    `INSERT INTO public.project_lead_nominations (id, "projectId", "investorId", "nominatedBy", "updatedAt")
+     VALUES ($1, $2, $3, $4, now())`,
+    [id, chain.projectId, earlier.profileId, chain.agent.profileId],
+  );
+  await client.query(
+    `UPDATE public.project_lead_nominations SET status = 'WITHDRAWN', "updatedAt" = now() WHERE id = $1`,
+    [id],
+  );
+  return chain;
 }
 
 async function projectRow(projectId: string) {
@@ -176,9 +198,10 @@ describe.skipIf(!hasDb)("publishing to the Investor Portal", () => {
     await expect(insert(chain.agent.profileId)).rejects.toMatchObject({ code: "23514" });
   });
 
-  it("announces a new project to every KYC-approved investor once", async () => {
+  it("announces a new project once, to eligible Lead Investors only (ADR-097)", async () => {
     const { projectId } = await published();
-    const investor = await person(client, "INVESTOR");
+    const investor = await eligibleLead(client);
+    const coInvestorOnly = await person(client, "INVESTOR");
     vi.mocked(sendProjectEmail).mockClear();
     await announceProject(projectId);
     await announceProject(projectId);
@@ -188,13 +211,21 @@ describe.skipIf(!hasDb)("publishing to the Investor Portal", () => {
         ([params]) => params.to === `p4-${investor.profileId}@proplink.test`,
       );
     expect(toInvestor).toHaveLength(1);
-    expect(toInvestor[0][0]).toMatchObject({ notice: "published" });
+    expect(toInvestor[0][0]).toMatchObject({ notice: "lead_round_open" });
+    // Brief §4 step 6: at the Lead stage Co-Investors don't hear about it yet.
+    expect(
+      vi
+        .mocked(sendProjectEmail)
+        .mock.calls.filter(
+          ([params]) => params.to === `p4-${coInvestorOnly.profileId}@proplink.test`,
+        ),
+    ).toHaveLength(0);
   }, 120_000);
 });
 
 describe.skipIf(!hasDb)("what investors see", () => {
   it("shows only the disclosure, never the Landlord's data; documents only after KYC", async () => {
-    const chain = await published();
+    const chain = await legacyProject();
     const verified = await person(client, "INVESTOR");
     const unverified = await person(client, "INVESTOR", { kyc: false });
 
@@ -248,7 +279,7 @@ describe.skipIf(!hasDb)("what investors see", () => {
   });
 
   it("lists published projects with search and filters", async () => {
-    const chain = await published();
+    const chain = await legacyProject();
     const { rows } = await client.query(
       `SELECT city FROM public.landlord_listings WHERE id = $1`,
       [chain.listingId],
@@ -266,7 +297,7 @@ describe.skipIf(!hasDb)("what investors see", () => {
 
 describe.skipIf(!hasDb)("Lead Investor assignment (OD-13)", () => {
   it("runs nominate → accept → Admin approves, then opens for pledges", async () => {
-    const chain = await published();
+    const chain = await legacyProject();
     const agent = as(chain.agent, Role.AGENT);
     const nominee = await interestedInvestor(chain.projectId);
     const outsider = await person(client, "INVESTOR"); // no interest
@@ -356,7 +387,7 @@ describe.skipIf(!hasDb)("Lead Investor assignment (OD-13)", () => {
   });
 
   it("handles decline, withdraw and reject, and the database refuses shortcuts", async () => {
-    const chain = await published();
+    const chain = await legacyProject();
     const agent = as(chain.agent, Role.AGENT);
     const first = await interestedInvestor(chain.projectId);
     const second = await interestedInvestor(chain.projectId);
@@ -405,7 +436,7 @@ describe.skipIf(!hasDb)("Lead Investor assignment (OD-13)", () => {
   });
 
   it("yields exactly one Lead per project under concurrency (exit gate)", async () => {
-    const chain = await published();
+    const chain = await legacyProject();
     const agent = as(chain.agent, Role.AGENT);
     const investors = await Promise.all(
       Array.from({ length: 8 }, () => interestedInvestor(chain.projectId)),

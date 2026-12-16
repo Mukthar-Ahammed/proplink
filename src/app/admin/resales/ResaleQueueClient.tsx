@@ -295,10 +295,14 @@ export function ResaleQueueClient() {
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-muted uppercase mb-1">
+            <label
+              htmlFor="resale-subtype-filter"
+              className="block text-[10px] font-bold text-muted uppercase mb-1"
+            >
               Investor Subtype
             </label>
             <select
+              id="resale-subtype-filter"
               value={subtypeFilter}
               onChange={(e) => handleSubtypeChange(e.target.value)}
               className="w-full text-xs border border-line rounded-lg p-2 focus:ring-accent focus:border-accent"
@@ -310,10 +314,14 @@ export function ResaleQueueClient() {
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-muted uppercase mb-1">
+            <label
+              htmlFor="resale-sort-order"
+              className="block text-[10px] font-bold text-muted uppercase mb-1"
+            >
               Sort Order
             </label>
             <select
+              id="resale-sort-order"
               value={sortOrder}
               onChange={(e) => handleSortChange(e.target.value as "oldest" | "newest")}
               className="w-full text-xs border border-line rounded-lg p-2 focus:ring-accent focus:border-accent"

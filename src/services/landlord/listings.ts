@@ -5,16 +5,26 @@ import { z } from "zod";
 
 import {
   KycStatus,
+  LandlordConditionTag,
   LandlordDesiredOutcome,
   LandlordListingFileKind,
   LandlordListingStatus,
   MandateStatus,
   LandlordPropertyKind,
+  LandlordTextSource,
   Role,
   UploadStatus,
 } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { CONDITION_NOTE_MAX } from "@/lib/landlordListingOptions";
 import { writeAudit } from "@/services/admin/audit";
+import {
+  containsAddressDetails,
+  writeListingText,
+  type AutofillAnswers,
+} from "@/services/landlord/autofill";
+import { normalisePostcode } from "@/services/maps/postcode";
+import { lookupPostcodeForUser } from "@/services/maps/postcodeLookup";
 
 /**
  * Landlord listings (Phase 2 Task 1, ADR-034).
@@ -66,6 +76,11 @@ const clean = (max: number) =>
 
 const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$/i;
 
+const conditionTagsSchema = z
+  .array(z.enum(Object.values(LandlordConditionTag) as [LandlordConditionTag]))
+  .max(Object.values(LandlordConditionTag).length)
+  .transform((tags) => [...new Set(tags)]);
+
 export const listingFieldsSchema = z
   .object({
     title: z
@@ -97,10 +112,125 @@ export const listingFieldsSchema = z
     desiredOutcome: z
       .enum([LandlordDesiredOutcome.REFURBISHMENT, LandlordDesiredOutcome.DEVELOPMENT_JV])
       .nullish(),
+    conditionTags: conditionTagsSchema.optional(),
+    conditionNote: clean(CONDITION_NOTE_MAX).optional(),
   })
   .strict();
 
 export type ListingFields = z.infer<typeof listingFieldsSchema>;
+
+/**
+ * The short create form (ADR-083): postcode, street, kind, quick condition
+ * answers and outcome. The title and listing text are written by the server.
+ */
+export const quickListingSchema = z
+  .object({
+    postcode: z
+      .string()
+      .max(20)
+      .transform((v) => v.trim().toUpperCase())
+      .refine((v) => POSTCODE.test(v), "Enter a valid UK postcode"),
+    addressLine1: z
+      .string()
+      .max(400)
+      .transform((v) => v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim())
+      .pipe(z.string().min(3, "Enter the house number and street").max(200)),
+    city: clean(100).optional(),
+    propertyKind: z.enum(
+      [LandlordPropertyKind.PROPERTY, LandlordPropertyKind.LAND],
+      "Choose property or land",
+    ),
+    propertyType: clean(60).optional(),
+    conditionTags: conditionTagsSchema.default([]),
+    conditionNote: clean(CONDITION_NOTE_MAX).optional(),
+    desiredOutcome: z.enum(
+      [LandlordDesiredOutcome.REFURBISHMENT, LandlordDesiredOutcome.DEVELOPMENT_JV],
+      "Choose what you'd like to happen",
+    ),
+    landAreaSqm: z.coerce
+      .number()
+      .int("Use whole square metres")
+      .min(1)
+      .max(100_000_000)
+      .nullish(),
+  })
+  .strict();
+
+const ADDRESS_IN_TEXT =
+  "Leave the street and full postcode out of the text. Agents only get the address once you accept their visit.";
+
+/** Fields agents read before acceptance must not carry the address (OD-36). */
+function addressInFreeText(
+  fields: Partial<
+    Record<
+      "title" | "description" | "defects" | "requiredWork" | "conditionNote",
+      string | null
+    >
+  >,
+  addressLine1: string | null,
+): boolean {
+  return Object.values(fields).some((value) =>
+    containsAddressDetails(value, { addressLine1 }),
+  );
+}
+
+type ResolvedLocation = {
+  postcode: string | null;
+  city: string | null;
+  adminDistrict: string | null;
+  region: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  postcodeCheckedAt: Date | null;
+};
+
+/**
+ * Server-side postcode lookup (ADR-083). Location fields are always filled
+ * here, never from the browser. A lookup outage never blocks the Landlord:
+ * the postcode is kept and the town is typed by hand.
+ */
+async function resolveLocation(
+  profileId: string,
+  postcode: string | null | undefined,
+  city: string | null | undefined,
+): Promise<ServiceResult<ResolvedLocation>> {
+  const empty = {
+    adminDistrict: null,
+    region: null,
+    latitude: null,
+    longitude: null,
+    postcodeCheckedAt: null,
+  };
+  if (!postcode)
+    return { ok: true, data: { postcode: null, city: city ?? null, ...empty } };
+  const result = await lookupPostcodeForUser(profileId, postcode);
+  switch (result.status) {
+    case "invalid":
+      return bad("Enter a valid UK postcode");
+    case "rate_limited":
+      return bad("Too many postcode lookups. Wait a minute and try again.", 429);
+    case "not_found":
+      return bad("We couldn't find that postcode. Check it and try again.");
+    case "unavailable":
+      return {
+        ok: true,
+        data: { postcode: normalisePostcode(postcode), city: city ?? null, ...empty },
+      };
+    case "found":
+      return {
+        ok: true,
+        data: {
+          postcode: result.location.postcode,
+          city: city ?? result.location.adminDistrict,
+          adminDistrict: result.location.adminDistrict,
+          region: result.location.region,
+          latitude: result.location.latitude,
+          longitude: result.location.longitude,
+          postcodeCheckedAt: new Date(),
+        },
+      };
+  }
+}
 
 function bad(error: string, status = 400) {
   return { ok: false as const, error, status };
@@ -115,24 +245,105 @@ function parseFields(raw: unknown) {
 
 // ── Landlord: create, edit, files ─────────────────────────────────────────
 
+/**
+ * The short form (ADR-083): the server looks up the postcode, writes the
+ * title and listing text, and saves a private draft for the Landlord to check.
+ */
 export async function createDraft(
   actor: LandlordActor,
   raw: unknown,
 ): Promise<ServiceResult<{ id: string }>> {
   if (actor.role !== Role.LANDLORD) return bad("Only Landlords create listings", 403);
-  const fields = parseFields(raw);
-  if (!fields.ok) return fields;
+  const parsed = quickListingSchema.safeParse(raw);
+  if (!parsed.success) return bad(parsed.error.issues[0]?.message ?? "Check the form");
+  const answers = parsed.data;
+  if (addressInFreeText({ conditionNote: answers.conditionNote }, answers.addressLine1)) {
+    return bad(ADDRESS_IN_TEXT);
+  }
+  const location = await resolveLocation(actor.profileId, answers.postcode, answers.city);
+  if (!location.ok) return location;
+  if (!location.data.city) {
+    return bad("Enter the town or city (we couldn't look up the postcode just now)");
+  }
+
+  const text = await writeListingText(
+    actor,
+    toAutofill({ ...answers, ...location.data }),
+  );
   const id = randomUUID();
   await db.landlordListing.create({
-    data: { id, ownerId: actor.profileId, createdBy: actor.profileId, ...fields.data },
+    data: {
+      id,
+      ownerId: actor.profileId,
+      createdBy: actor.profileId,
+      addressLine1: answers.addressLine1,
+      propertyKind: answers.propertyKind,
+      propertyType: answers.propertyType ?? null,
+      conditionTags: answers.conditionTags,
+      conditionNote: answers.conditionNote ?? null,
+      desiredOutcome: answers.desiredOutcome,
+      landAreaSqm: answers.landAreaSqm ?? null,
+      ...location.data,
+      ...text,
+    },
   });
   await writeAudit({
     actorUserId: actor.legacyUserId,
     action: "LANDLORD_LISTING_CREATED",
     entity: "LandlordListing",
     entityId: id,
+    meta: {
+      textSource: text.textSource,
+      postcodeChecked: !!location.data.postcodeCheckedAt,
+    },
   });
   return { ok: true, data: { id } };
+}
+
+function toAutofill(listing: {
+  propertyKind: LandlordPropertyKind | null;
+  propertyType?: string | null;
+  conditionTags: LandlordConditionTag[];
+  conditionNote?: string | null;
+  desiredOutcome: LandlordDesiredOutcome | null;
+  landAreaSqm?: number | null;
+  city: string | null;
+  postcode: string | null;
+  addressLine1: string | null;
+}): AutofillAnswers {
+  return {
+    propertyKind: listing.propertyKind,
+    propertyType: listing.propertyType ?? null,
+    conditionTags: listing.conditionTags,
+    conditionNote: listing.conditionNote ?? null,
+    desiredOutcome: listing.desiredOutcome,
+    landAreaSqm: listing.landAreaSqm ?? null,
+    town: listing.city,
+    postcode: listing.postcode,
+    addressLine1: listing.addressLine1,
+  };
+}
+
+/**
+ * "Rewrite it for me": replaces the title and listing text with a fresh draft
+ * from the saved answers. Only the owner, only while editable.
+ */
+export async function regenerateOwnListingText(
+  actor: LandlordActor,
+  id: string,
+): Promise<ServiceResult> {
+  if (actor.role !== Role.LANDLORD) return bad("Only Landlords edit listings", 403);
+  const listing = await getOwnListing(actor.profileId, id);
+  if (!listing) return bad("Listing not found", 404);
+  if (!EDITABLE.includes(listing.status))
+    return bad("This listing can't be edited now", 409);
+  const text = await writeListingText(actor, toAutofill(listing));
+  const result = await db.landlordListing.updateMany({
+    where: { id, ownerId: actor.profileId, status: listing.status },
+    data: text,
+  });
+  if (result.count === 0) return bad("This listing changed; reload and try again", 409);
+  return { ok: true };
 }
 
 /**
@@ -202,11 +413,62 @@ export async function updateOwnListing(
 ): Promise<ServiceResult> {
   const fields = parseFields(raw);
   if (!fields.ok) return fields;
+  const current = await getOwnListing(actor.profileId, id);
+  if (!current || !EDITABLE.includes(current.status)) {
+    return bad("This listing can't be edited now", 409);
+  }
+  const data = fields.data;
+  const addressLine1 =
+    data.addressLine1 !== undefined ? data.addressLine1 : current.addressLine1;
+  if (
+    addressInFreeText(
+      {
+        title: data.title,
+        description: data.description,
+        defects: data.defects,
+        requiredWork: data.requiredWork,
+        conditionNote: data.conditionNote,
+      },
+      addressLine1,
+    )
+  ) {
+    return bad(ADDRESS_IN_TEXT);
+  }
+
+  // Location fields come only from the server-side lookup (ADR-083). An
+  // unchanged, already-checked postcode is not looked up again.
+  let location: Partial<ResolvedLocation> = {};
+  if (data.postcode !== undefined) {
+    const unchanged =
+      data.postcode !== null &&
+      current.postcodeCheckedAt !== null &&
+      current.postcode === normalisePostcode(data.postcode);
+    if (unchanged) {
+      location = { postcode: current.postcode };
+    } else {
+      const resolved = await resolveLocation(actor.profileId, data.postcode, data.city);
+      if (!resolved.ok) return resolved;
+      location = resolved.data;
+    }
+  }
+
+  // Any change to the written text means the Landlord now owns it.
+  const textChanged =
+    current.textSource !== null &&
+    current.textSource !== LandlordTextSource.LANDLORD &&
+    (["title", "description", "defects", "requiredWork"] as const).some(
+      (key) => data[key] !== undefined && (data[key] ?? null) !== (current[key] ?? null),
+    );
+
   const result = await db.landlordListing.updateMany({
-    where: { id, ownerId: actor.profileId, status: { in: [...EDITABLE] } },
-    data: fields.data,
+    where: { id, ownerId: actor.profileId, status: current.status },
+    data: {
+      ...data,
+      ...location,
+      ...(textChanged ? { textSource: LandlordTextSource.LANDLORD } : {}),
+    },
   });
-  if (result.count === 0) return bad("This listing can't be edited now", 409);
+  if (result.count === 0) return bad("This listing changed; reload and try again", 409);
   return { ok: true };
 }
 
@@ -275,21 +537,27 @@ export function missingForSubmission(
     propertyKind: LandlordPropertyKind | null;
     description: string | null;
     requiredWork: string | null;
-    landAreaSqm: number | null;
     desiredOutcome: LandlordDesiredOutcome | null;
+    conditionTags?: LandlordConditionTag[];
+    conditionNote?: string | null;
   },
   files: { kind: LandlordListingFileKind }[],
 ): string[] {
+  // ADR-083: the Landlord gives the basics; measurements, photos and the
+  // detailed condition come from the Agent after a site visit.
   const missing: string[] = [];
   if (!listing.addressLine1 || !listing.city || !listing.postcode)
     missing.push("Full address");
   if (!listing.propertyKind) missing.push("Property or land");
   if (!listing.description) missing.push("Description");
-  if (!listing.requiredWork) missing.push("Work required");
-  if (!listing.desiredOutcome) missing.push("Desired outcome");
-  if (listing.propertyKind === LandlordPropertyKind.LAND && !listing.landAreaSqm) {
-    missing.push("Land area");
+  if (
+    (listing.conditionTags ?? []).length === 0 &&
+    !listing.conditionNote &&
+    !listing.requiredWork
+  ) {
+    missing.push("What needs doing");
   }
+  if (!listing.desiredOutcome) missing.push("Desired outcome");
   if (!files.some((f) => f.kind === LandlordListingFileKind.OWNERSHIP_DOCUMENT)) {
     missing.push("Ownership document (title deeds or Land Registry title)");
   }
@@ -305,11 +573,17 @@ export const KYC_REQUIRED_MESSAGE =
  * document (Q5). For an Admin-created listing this is the Landlord's
  * confirmation (TRD matrix).
  */
+export const CONFIRM_DETAILS_MESSAGE =
+  "Tick the box to confirm the details are accurate before submitting.";
+
 export async function submitOwnListing(
   actor: LandlordActor,
   id: string,
+  options: { detailsConfirmed: boolean },
 ): Promise<ServiceResult> {
   if (actor.kycStatus !== KycStatus.APPROVED) return bad(KYC_REQUIRED_MESSAGE, 403);
+  // ADR-083: the text may be written for them, so the Landlord confirms it.
+  if (options.detailsConfirmed !== true) return bad(CONFIRM_DETAILS_MESSAGE);
   const listing = await getOwnListing(actor.profileId, id);
   if (!listing) return bad("Listing not found", 404);
   if (!EDITABLE.includes(listing.status))
@@ -319,11 +593,13 @@ export async function submitOwnListing(
 
   const wasOnBehalf =
     listing.status === LandlordListingStatus.AWAITING_LANDLORD_CONFIRMATION;
+  const now = new Date();
   const result = await db.landlordListing.updateMany({
     where: { id, ownerId: actor.profileId, status: listing.status },
     data: {
       status: LandlordListingStatus.SUBMITTED,
-      submittedAt: new Date(),
+      submittedAt: now,
+      detailsConfirmedAt: now,
       rejectionReason: null,
     },
   });
@@ -361,6 +637,12 @@ export async function withdrawOwnListing(
     action: "LANDLORD_LISTING_WITHDRAWN",
     entity: "LandlordListing",
     entityId: id,
+  });
+  // ADR-084: open site visits end with the listing (address access ends too).
+  const { cancelOpenVisits } = await import("@/services/landlord/siteVisits");
+  await cancelOpenVisits(id, {
+    actorId: actor.profileId,
+    reason: "The landlord withdrew the listing.",
   });
   return { ok: true };
 }
@@ -407,6 +689,9 @@ export async function createOnBehalf(
   if (!parsed.success) return bad("Enter the Landlord's email");
   const fields = parseFields(parsed.data.fields);
   if (!fields.ok) return fields;
+  if (addressInFreeText(fields.data, fields.data.addressLine1 ?? null)) {
+    return bad(ADDRESS_IN_TEXT);
+  }
   const landlord = await db.profile.findFirst({
     where: {
       role: Role.LANDLORD,

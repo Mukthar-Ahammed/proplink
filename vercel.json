@@ -12,6 +12,30 @@
     {
       "path": "/api/jobs/mandates",
       "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/jobs/site-visits",
+      "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/jobs/agent-competitions",
+      "schedule": "45 * * * *"
+    },
+    {
+      "path": "/api/jobs/lead-competitions",
+      "schedule": "50 * * * *"
+    },
+    {
+      "path": "/api/jobs/solicitor-competitions",
+      "schedule": "55 * * * *"
+    },
+    {
+      "path": "/api/jobs/co-investor-rounds",
+      "schedule": "50 * * * *"
+    },
+    {
+      "path": "/api/jobs/badges",
+      "schedule": "20 3 * * *"
     }
   ]
 }

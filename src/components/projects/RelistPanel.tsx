@@ -22,10 +22,18 @@ export function RelistPanel({
   projectId,
   path,
   listing,
+  defaults,
 }: {
   projectId: string;
   path: string;
   listing: Awaited<ReturnType<typeof retailListingFor>>;
+  /** ADR-085: from the Agent's own latest submitted property report. */
+  defaults?: {
+    title?: string;
+    description?: string;
+    bedrooms?: number | null;
+    epcRating?: string | null;
+  } | null;
 }) {
   if (listing) {
     return (
@@ -56,7 +64,13 @@ export function RelistPanel({
       label="List for sale"
     >
       <div className="grid gap-2 sm:grid-cols-2">
-        <input name="title" required placeholder="Listing title" className={input} />
+        <input
+          name="title"
+          required
+          placeholder="Listing title"
+          defaultValue={defaults?.title}
+          className={input}
+        />
         <input
           name="askingPrice"
           required
@@ -75,6 +89,7 @@ export function RelistPanel({
           min={0}
           required
           placeholder="Bedrooms"
+          defaultValue={defaults?.bedrooms ?? undefined}
           className={input}
         />
         <select name="propertyType" className={input} aria-label="Property type">
@@ -83,7 +98,12 @@ export function RelistPanel({
           <option value="HMO">HMO</option>
           <option value="LAND">Land</option>
         </select>
-        <select name="epcRating" className={input} aria-label="EPC rating">
+        <select
+          name="epcRating"
+          className={input}
+          aria-label="EPC rating"
+          defaultValue={defaults?.epcRating ?? undefined}
+        >
           {["A", "B", "C", "D", "E", "F", "G"].map((band) => (
             <option key={band} value={band}>
               EPC {band}
@@ -95,6 +115,7 @@ export function RelistPanel({
           required
           rows={3}
           placeholder="Description for buyers"
+          defaultValue={defaults?.description?.slice(0, 5000)}
           className={`${input} sm:col-span-2`}
         />
         <label className="flex items-center gap-2 text-sm text-body sm:col-span-2">

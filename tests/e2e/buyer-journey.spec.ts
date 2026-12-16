@@ -122,7 +122,8 @@ test.describe("buyer portal", () => {
     const actions = page.getByTestId("buyer-actions");
     await actions.getByLabel("Message").fill("Is the roof report available?");
     await actions.getByRole("button", { name: "Send message" }).click();
-    await expect(page.getByText("Message sent to the agent.")).toBeVisible();
+    // A new chat waits for PropLink first (ADR-096); an open one sends at once.
+    await expect(page.getByText(/^Message sent/)).toBeVisible();
 
     // Old link still works; messages live in per-property threads (ADR-043).
     await page.goto("/buy/messages");

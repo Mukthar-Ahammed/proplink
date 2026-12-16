@@ -5,6 +5,12 @@
   project), SO-1 to SO-4; Q19-Q22; ADR-023 (invitation pattern), ADR-030
   (mandatory MFA for Admin and Solicitor), OD-18 (service-role key)
 
+> **Update (ADR-086, 2026-11-27):** appointments now come from an approved
+> firm on the Solicitor panel; the free-text firm is replaced by `firmId`.
+> Since Phase S2 one login serves several projects: existing Solicitor
+> accounts are instructed in the app, and access and RLS are per project
+> (`proplink_is_project_solicitor`).
+
 ## Decision
 
 1. **One account per project.** Admin appoints the Solicitor once they are

@@ -6,6 +6,10 @@ import { requirePageRole } from "@/lib/authz";
 import { mayOpenAdminPath } from "@/lib/authz/adminRoutes";
 import { adminPermissionsOf } from "@/services/admin/permissions";
 import { getAttentionItems, getDashboardKpis } from "@/services/admin/dashboardService";
+import { countPendingThreads } from "@/services/chat/threads";
+import { countPendingProofs } from "@/services/projects/leadCompetition";
+import { countSolicitorWinnersToAppoint } from "@/services/projects/solicitorCompetition";
+import { countPendingApplications } from "@/services/solicitorMembership/membership";
 import type { AttentionItem } from "@/services/admin/dashboardService";
 
 export const metadata = { title: "Admin — Operations Dashboard | PropLink" };
@@ -95,7 +99,7 @@ const AREAS: { title: string; description: string; links: Area[] }[] = [
       {
         href: "/admin/chats",
         label: "Chats",
-        description: "Authorise and review chats",
+        description: "Review reported chats and revoke access",
       },
     ],
   },
@@ -153,6 +157,16 @@ const AREAS: { title: string; description: string; links: Area[] }[] = [
         href: "/admin/system/security",
         label: "Security events",
         description: "Sign-ins and alerts",
+      },
+      {
+        href: "/admin/settings/platform",
+        label: "Platform settings",
+        description: "Scoring weights, windows and thresholds",
+      },
+      {
+        href: "/admin/valuation-gaps",
+        label: "Valuation gaps",
+        description: "Valuations far from the asking price",
       },
       {
         href: "/admin/settings/uploads",
@@ -234,12 +248,31 @@ export default async function AdminDashboardPage({
   let kpis: Awaited<ReturnType<typeof getDashboardKpis>>;
   let attentionItems: Awaited<ReturnType<typeof getAttentionItems>>;
   let permissions: string[];
+  let pendingChats: number;
+  let pendingSolicitors: number;
+  let pendingProofs: number;
+  let pendingAppointments: number;
 
   try {
-    [kpis, attentionItems, permissions] = await Promise.all([
+    [
+      kpis,
+      attentionItems,
+      permissions,
+      pendingChats,
+      pendingSolicitors,
+      pendingProofs,
+      pendingAppointments,
+    ] = await Promise.all([
       getDashboardKpis(),
       getAttentionItems(),
       adminPermissionsOf(session.user.authUserId).then((set) => [...set]),
+      // Brief v3.0 §9, §6 (ADR-096, ADR-095).
+      countPendingThreads(),
+      countPendingApplications(),
+      // ADR-097: Lead proposals' proof of funds.
+      countPendingProofs(),
+      // ADR-099: Solicitor rounds ranked and waiting to appoint.
+      countSolicitorWinnersToAppoint(),
     ]);
   } catch {
     return (
@@ -260,13 +293,45 @@ export default async function AdminDashboardPage({
   }
 
   const may = (href: string) => mayOpenAdminPath(permissions, href);
-  const totalPending = kpis.pendingKyc + kpis.pendingModeration + kpis.pendingResales;
+  const totalPending =
+    kpis.pendingKyc +
+    kpis.pendingModeration +
+    kpis.pendingResales +
+    pendingChats +
+    pendingSolicitors +
+    pendingProofs +
+    pendingAppointments;
   const queues = [
     {
       label: "KYC checks",
       count: kpis.pendingKyc,
       description: "Investor identity checks awaiting a decision",
       href: "/admin/kyc",
+    },
+    {
+      label: "Chats to authorise",
+      count: pendingChats,
+      description: "New conversations waiting for PropLink to open them",
+      href: "/admin/chats",
+    },
+    {
+      label: "Proof of funds",
+      count: pendingProofs,
+      description: "Lead proposals waiting for their proof of funds to be checked",
+      href: "/admin/lead-competitions",
+    },
+    {
+      label: "Solicitors to appoint",
+      count: pendingAppointments,
+      description:
+        "Solicitor rounds ranked and waiting for PropLink to instruct the winner",
+      href: "/admin/solicitors/competitions",
+    },
+    {
+      label: "Solicitor applications",
+      count: pendingSolicitors,
+      description: "Firms waiting for their documents and fees to be checked",
+      href: "/admin/solicitor-applications",
     },
     {
       label: "Listing moderation",

@@ -63,11 +63,15 @@ export async function prepareAgreementAction(
   const result = await prepareAgreement(solicitor, text(formData, "projectId"), {
     title: text(formData, "title"),
     draftFileId: text(formData, "draftFileId"),
+    draftId: text(formData, "draftId") || undefined,
     lossAllocation: text(formData, "lossAllocation"),
     cancellationPayment: text(formData, "cancellationPayment"),
     cancellationTerms: text(formData, "cancellationTerms"),
     otherTerms: text(formData, "otherTerms"),
     includeLandlord: formData.get("includeLandlord") === "on",
+    kind: text(formData, "kind") || undefined,
+    agentFeePercent: text(formData, "agentFeePercent"),
+    agentFeeFixed: text(formData, "agentFeeFixed"),
   });
   if (!result.ok) return { kind: "error", message: result.error };
   refresh(formData);

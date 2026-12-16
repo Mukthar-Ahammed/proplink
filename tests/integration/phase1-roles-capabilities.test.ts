@@ -59,7 +59,8 @@ describe.skipIf(!hasDb)("Phase 1 roles and investor capabilities (database)", ()
     );
   });
 
-  it.each(["SOLICITOR", "ADVERTISER", "ADMIN", "AGENT"])(
+  // ADR-095: Solicitors apply publicly (Brief v3.0 §3), so SOLICITOR intents are allowed.
+  it.each(["ADVERTISER", "ADMIN", "AGENT"])(
     "refuses a %s sign-up intent at the database",
     async (role) => {
       await inRollback(async () => {

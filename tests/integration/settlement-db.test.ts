@@ -57,14 +57,23 @@ afterAll(async () => {
 });
 
 /** A JV project signed with Lead 50%, co 30%, Landlord 20%, taken to a confirmed sale. */
-async function soldProject(salePrice: string) {
+/**
+ * ADR-101: the Agent's sales fee is the mandate's (1.25% in the fixtures)
+ * unless `agentFeeFixed` (pounds) fixes another in the agreement.
+ */
+async function soldProject(salePrice: string, agentFeeFixed?: string) {
   const p = await fundedProject(client, "DEVELOPMENT_JV");
-  await signAgreement(client, p, {
-    [p.lead.profileId]: "50",
-    [p.co.profileId]: "30",
-    [p.agent.profileId]: "0",
-    [p.landlord.profileId]: "20",
-  });
+  await signAgreement(
+    client,
+    p,
+    {
+      [p.lead.profileId]: "50",
+      [p.co.profileId]: "30",
+      [p.agent.profileId]: "0",
+      [p.landlord.profileId]: "20",
+    },
+    agentFeeFixed ? { agentFeeFixed } : {},
+  );
   const agent = as(p.agent, Role.AGENT);
   // OD-30: the Lead Investor starts and completes the works.
   await advanceProject(as(p.lead, Role.INVESTOR), p.projectId, "IN_WORKS");
@@ -94,13 +103,23 @@ async function ledgerRows(projectId: string) {
 
 describe.skipIf(!hasDb)("sale, settlement and the ledger (Task 8)", () => {
   it("distributes per the agreement's shares after a sale (acceptance criterion 9)", async () => {
-    // Purchase £150,000 + costs £20,000; sold for £203,333.33 → profit £33,333.33.
+    // Purchase £150,000 + costs £20,000 + the Agent's 1.25% sales fee from the
+    // mandate (£2,541.66, ADR-101); sold for £203,333.33 → profit £30,791.67.
     const p = await soldProject("203333.33");
     const { rows: sale } = await client.query(
-      `SELECT "netProfitGBP"::text AS net, "roiBasisPoints"::text AS roi FROM public.project_sales WHERE "projectId" = $1`,
+      `SELECT "netProfitGBP"::text AS net, "roiBasisPoints"::text AS roi, "agentFeeGBP"::text AS fee
+       FROM public.project_sales WHERE "projectId" = $1`,
       [p.projectId],
     );
-    expect(sale[0]).toEqual({ net: "3333333", roi: "3333" });
+    expect(sale[0]).toEqual({ net: "3079167", roi: "3079", fee: "254166" });
+    // ADR-101: the database holds the fee to the signed agreement, and keeps it.
+    await expect(
+      client.query(
+        `UPDATE public.project_sales SET "agentFeeGBP" = 0, "netProfitGBP" = "netProfitGBP" + 254166
+         WHERE "projectId" = $1`,
+        [p.projectId],
+      ),
+    ).rejects.toThrow();
     const { rows: project } = await client.query(
       `SELECT status::text FROM public.investor_projects WHERE id = $1`,
       [p.projectId],
@@ -126,7 +145,7 @@ describe.skipIf(!hasDb)("sale, settlement and the ledger (Task 8)", () => {
       [p.co.profileId, "4000000"],
     ]);
     // Profit split by the signed shares, to the penny; no entry for the Agent (0%).
-    const expected = splitByWeight(BigInt(3_333_333), [
+    const expected = splitByWeight(BigInt(3_079_167), [
       { key: p.lead.profileId, weight: BigInt(500_000) },
       { key: p.co.profileId, weight: BigInt(300_000) },
       { key: p.landlord.profileId, weight: BigInt(200_000) },
@@ -136,7 +155,7 @@ describe.skipIf(!hasDb)("sale, settlement and the ledger (Task 8)", () => {
       expected.map((part) => [part.key, part.amount]),
     );
     expect(profit.reduce((sum, row) => sum + BigInt(row.amount), BigInt(0))).toBe(
-      BigInt(3_333_333),
+      BigInt(3_079_167),
     );
     expect(rows.some((row) => row.partyId === p.agent.profileId)).toBe(false);
     expect(profit.find((row) => row.partyId === p.landlord.profileId)?.role).toBe(
@@ -157,6 +176,72 @@ describe.skipIf(!hasDb)("sale, settlement and the ledger (Task 8)", () => {
     ]);
     expect(co?.entries.every((entry) => entry.party === "You")).toBe(true);
   });
+
+  it("deducts the 1% platform fee before sharing while the flag is on (ADR-098)", async () => {
+    // Brief worked example: purchase £150,000 + costs £20,000 + an agreed
+    // £5,000 Agent's sales fee; sold for £230,000 → profit £55,000.
+    const p = await soldProject("230000", "5000");
+    process.env.PLATFORM_FEE_ENABLED = "true";
+    try {
+      expect(await settleProject(as(p.solicitor, Role.SOLICITOR), p.projectId)).toEqual({
+        ok: true,
+        data: { entries: 5 },
+      });
+    } finally {
+      delete process.env.PLATFORM_FEE_ENABLED;
+    }
+    const { rows: fee } = await client.query(
+      `SELECT "netProfitGBP"::text AS net, "feeGBP"::text AS fee, "basisPoints" AS bp
+       FROM public.project_platform_fees WHERE "projectId" = $1`,
+      [p.projectId],
+    );
+    expect(fee[0]).toEqual({ net: "5500000", fee: "55000", bp: 100 });
+    const profit = (await ledgerRows(p.projectId)).filter(
+      (row) => row.type === "PROFIT_SHARE",
+    );
+    // £54,450 shared 50/30/20.
+    expect(profit.map((row) => row.amount)).toEqual(["2722500", "1633500", "1089000"]);
+    // Recorded once; never changed, never added after settlement.
+    await expect(
+      client.query(
+        `UPDATE public.project_platform_fees SET "feeGBP" = 0 WHERE "projectId" = $1`,
+        [p.projectId],
+      ),
+    ).rejects.toThrow();
+    const view = await ledgerView(as(p.co, Role.INVESTOR), p.projectId);
+    expect(view?.platformFee).toEqual({ basisPoints: 100, feeGBP: BigInt(55_000) });
+
+    // Flag off: no fee, the whole profit is shared.
+    const q = await soldProject("230000", "5000");
+    await settleProject(as(q.solicitor, Role.SOLICITOR), q.projectId);
+    const { rows: none } = await client.query(
+      `SELECT 1 FROM public.project_platform_fees WHERE "projectId" = $1`,
+      [q.projectId],
+    );
+    expect(none).toHaveLength(0);
+    const shared = (await ledgerRows(q.projectId))
+      .filter((row) => row.type === "PROFIT_SHARE")
+      .reduce((sum, row) => sum + BigInt(row.amount), BigInt(0));
+    expect(shared).toBe(BigInt(5_500_000));
+    // A fee cannot be slipped in after settlement.
+    const { rows: sale } = await client.query(
+      `SELECT "saleId", "agreementId" FROM public.distribution_ledger WHERE "projectId" = $1 LIMIT 1`,
+      [q.projectId],
+    );
+    await expect(
+      client.query(
+        `INSERT INTO public.project_platform_fees (id, "projectId", "saleId", "agreementId", "netProfitGBP",
+           "basisPoints", "feeGBP", "recordedBy") VALUES ($1, $2, $3, $4, 5500000, 100, 55000, $5)`,
+        [
+          randomUUID(),
+          q.projectId,
+          sale[0].saleId,
+          sale[0].agreementId,
+          q.solicitor.profileId,
+        ],
+      ),
+    ).rejects.toThrow(/already settled/);
+  }, 180_000);
 
   it("keeps the ledger append-only, even for the app's database role (exit gate)", async () => {
     const p = await soldProject("200000");
@@ -317,7 +402,8 @@ describe.skipIf(!hasDb)("sale, settlement and the ledger (Task 8)", () => {
   });
 
   it("settles a loss only as the agreement allocates it, entered by the Solicitor", async () => {
-    // Sold for £160,000: purchase £150,000 + costs £20,000 → loss £10,000.
+    // Sold for £160,000: purchase £150,000 + costs £20,000 + the Agent's
+    // 1.25% sales fee (£2,000) → loss £12,000.
     const p = await soldProject("160000");
     const sol = as(p.solicitor, Role.SOLICITOR);
     expect(await settleProject(sol, p.projectId)).toMatchObject({
@@ -333,15 +419,15 @@ describe.skipIf(!hasDb)("sale, settlement and the ledger (Task 8)", () => {
     ).toMatchObject({ ok: false, status: 400 });
     expect(
       await settleProject(sol, p.projectId, {
-        [p.lead.profileId]: "6000",
-        [p.co.profileId]: "4000",
+        [p.lead.profileId]: "7200",
+        [p.co.profileId]: "4800",
         [p.landlord.profileId]: "0",
       }),
     ).toEqual({ ok: true, data: { entries: 5 } });
     const loss = (await ledgerRows(p.projectId)).filter(
       (row) => row.type === "LOSS_SHARE",
     );
-    expect(loss.map((row) => row.amount)).toEqual(["-600000", "-400000", "0"]);
+    expect(loss.map((row) => row.amount)).toEqual(["-720000", "-480000", "0"]);
   });
 
   it("issues statements only to the party (or the Solicitor/Admin), with minimal PII", async () => {

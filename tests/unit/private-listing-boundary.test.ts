@@ -44,6 +44,27 @@ const SERVICE_USERS = [
   // Phase 7 OD-28 (ADR-069): the daily cron calls the mandate scheduler
   // (expireMandates, remindMandatesEnding) and returns counts only.
   "src/app/api/jobs/mandates/",
+  // ADR-084: site visits. Agents see only their own visits, and the address
+  // only once the Landlord accepts; Admins decide disputes; the job returns
+  // counts only.
+  "src/app/agent/visits/",
+  "src/app/admin/site-visits/",
+  "src/app/api/jobs/site-visits/",
+  // ADR-092: scores agent competition rounds whose window has ended; returns
+  // counts only.
+  "src/app/api/jobs/agent-competitions/",
+  // ADR-085: the Agent's own property report (completed visit or mandate
+  // only), and pre-filling their publishing form from it (text only).
+  "src/app/agent/reports/",
+  "src/app/agent/projects/",
+  // ADR-093: the publishing gate (agreed price, future vision) on the Admin's
+  // publish-for-an-Agent page, and the valuation-gap queue (listing title,
+  // city, asking price and valuation; listing moderation permission).
+  "src/app/admin/projects/new/",
+  "src/app/admin/valuation-gaps/",
+  // ADR-110: agent competition rounds for the Admin (listing title, town,
+  // landlord name and the scored table; project oversight permission).
+  "src/app/admin/agent-rounds/",
 ];
 /** Download links that skip the owner/Admin check: Landlord service only. */
 const GRANTED_LINK_CALL = /createGrantedDownloadLink\s*\(/;

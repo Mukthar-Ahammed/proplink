@@ -104,10 +104,8 @@ function estimateInputTokens(input: ListingAssistantInput): number {
   return 600 + Math.ceil(chars / 3);
 }
 
-function logUsage(fields: Record<string, unknown>) {
-  // Usage only: never the Landlord's answers or the generated text.
-  console.info(JSON.stringify({ event: "ai.usage", feature: FEATURE, ...fields }));
-}
+/** ADR-085: the same assistant drafts an Agent's report description. */
+export const REPORT_FEATURE = "report_assistant";
 
 export async function draftListingWithAi(
   actor: { profileId: string; role: Role },
@@ -120,7 +118,31 @@ export async function draftListingWithAi(
       error: "Only Landlords can use the assistant",
     };
   }
-  const input = buildAssistantInput(raw);
+  return runAssistant(actor, buildAssistantInput(raw), FEATURE);
+}
+
+/**
+ * An Agent's report description from their own structured findings (ADR-085).
+ * Same cleaning, rate limit and daily budget as the Landlord assistant.
+ */
+export async function draftReportWithAi(
+  actor: { profileId: string; role: Role },
+  raw: Record<string, unknown>,
+): Promise<AssistantResult> {
+  if (actor.role !== Role.AGENT) {
+    return { ok: false, reason: "forbidden", error: "Only Agents write reports" };
+  }
+  return runAssistant(actor, buildAssistantInput(raw), REPORT_FEATURE);
+}
+
+async function runAssistant(
+  actor: { profileId: string; role: Role },
+  input: ListingAssistantInput,
+  feature: string,
+): Promise<AssistantResult> {
+  // Usage only: never the answers or the generated text.
+  const logUsage = (fields: Record<string, unknown>) =>
+    console.info(JSON.stringify({ event: "ai.usage", feature, ...fields }));
   const answered = [input.condition, input.defects, input.requiredWork, input.extra].some(
     (value) => value.length >= 3,
   );
@@ -154,7 +176,7 @@ export async function draftListingWithAi(
   const reservation = await reserveAiBudget(
     {
       profileId: actor.profileId,
-      feature: FEATURE,
+      feature,
       provider: provider.name,
       model: provider.model,
       reservedTokens: estimateInputTokens(input) + provider.maxOutputTokens,

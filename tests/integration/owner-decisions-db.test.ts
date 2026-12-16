@@ -8,6 +8,7 @@ import {
   retirePeople,
   type Person,
 } from "../helpers/project-fixtures";
+import { completeSiteVisit } from "../helpers/site-visit-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -29,6 +30,7 @@ vi.mock("@/services/email/mailer", async (importOriginal) => {
 
 import { Role } from "@/generated/prisma/enums";
 import { startCheckout } from "@/services/billing/subscriptions";
+import { decideThreads } from "@/services/chat/threads";
 import {
   chooseAgent,
   expireMandates,
@@ -43,7 +45,7 @@ import { isVerifiedAgent, submitProposal } from "@/services/landlord/marketplace
  * - OD-27 (Q2): an existing Agent reaches the private pipeline and
  *   subscriptions only once PropLink has authorised the account;
  * - OD-29 (Q8, Q10): while a mandate is active, other agents' chats are
- *   closed; they reopen for Admin authorisation when the listing returns;
+ *   closed; they reopen (open at once, ADR-089) when the listing returns;
  * - OD-28 (Q8, Q9): a mandate ends automatically at its agreed end date (with
  *   a reminder 7 days before) and the Landlord can renew with the same agent.
  */
@@ -86,12 +88,20 @@ async function threadStatus(listingId: string, agentId: string) {
   return rows[0]?.status as string | undefined;
 }
 
-async function authoriseChat(listingId: string, agentId: string) {
-  await client.query(
-    `UPDATE public.chat_threads SET status = 'AUTHORIZED', "authorizedAt" = now()
+/** An Admin authorises the Landlord ↔ Agent chat (Brief v3.0 §9, ADR-096). */
+async function authoriseChat(admin: Person, listingId: string, agentId: string) {
+  const { rows } = await client.query(
+    `SELECT id FROM public.chat_threads
       WHERE "contextType" = 'PRIVATE_LISTING' AND "contextId" = $1 AND "participantB" = $2`,
     [listingId, agentId],
   );
+  expect(
+    await decideThreads(
+      { profileId: admin.profileId, legacyUserId: admin.legacyUserId, role: Role.ADMIN },
+      [rows[0].id],
+      "APPROVE",
+    ),
+  ).toEqual({ ok: true, decided: 1 });
 }
 
 describe.skipIf(!hasDb)("owner decisions (Phase 7)", () => {
@@ -115,10 +125,12 @@ describe.skipIf(!hasDb)("owner decisions (Phase 7)", () => {
 
     const proposals: Record<string, string> = {};
     for (const agent of [chosen, other]) {
+      await completeSiteVisit(client, listingId, agent.profileId);
       const sent = await submitProposal(asAgent(agent), listingId, PROPOSAL);
       if (!sent.ok) throw new Error(sent.error);
       proposals[agent.profileId] = sent.data.id;
-      await authoriseChat(listingId, agent.profileId);
+      expect(await threadStatus(listingId, agent.profileId)).toBe("PENDING");
+      await authoriseChat(admin, listingId, agent.profileId);
     }
 
     const offer = await chooseAgent(asLandlord(landlord), proposals[chosen.profileId]);
@@ -160,11 +172,11 @@ describe.skipIf(!hasDb)("owner decisions (Phase 7)", () => {
       [offer.data.mandateId],
     );
     expect(mandate[0].status).toBe("CLOSED");
-    // Back in the pool: both agents' chats wait for Admin authorisation again
-    // (Q9: the former agent has no access until then), and the former
-    // agent's proposal reopens so the Landlord can renew.
-    expect(await threadStatus(listingId, chosen.profileId)).toBe("PENDING");
-    expect(await threadStatus(listingId, other.profileId)).toBe("PENDING");
+    // Back in the pool: both agents' chats reopen straight away, since PropLink
+    // had already authorised them (ADR-096), and the former agent's proposal
+    // reopens so the Landlord can renew.
+    expect(await threadStatus(listingId, chosen.profileId)).toBe("AUTHORIZED");
+    expect(await threadStatus(listingId, other.profileId)).toBe("AUTHORIZED");
     const { rows: proposal } = await client.query(
       `SELECT status::text FROM public.agent_proposals WHERE id = $1`,
       [proposals[chosen.profileId]],

@@ -18,6 +18,7 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/services/admin/audit";
 import { consumeRateLimits } from "@/services/auth/supabaseAuthService";
 import { sendMandateEmail, type MandateNotice } from "@/services/email/mailer";
+import { chooseGateMessage } from "@/services/landlord/agentCompetition";
 import type { LandlordActor, ServiceResult } from "@/services/landlord/listings";
 import {
   isVerifiedAgent,
@@ -153,6 +154,10 @@ export async function chooseAgent(
     include: { listing: { select: { id: true, title: true } } },
   });
   if (!proposal) return bad("This proposal can't be chosen now", 409);
+  // ADR-092: in a competition round the Landlord chooses once offers close,
+  // from the shortlist if there is one.
+  const blocked = await chooseGateMessage(proposal);
+  if (blocked) return bad(blocked, 409);
 
   const mandateId = randomUUID();
   try {
@@ -393,6 +398,13 @@ export async function respondToOffer(
   if (accept) {
     // OD-29: the mandate is exclusive, so the other agents' chats close.
     await closeCompetingChats(mandate.listingId, agent.profileId);
+    // ADR-084: and their open site visits are cancelled (address access ends).
+    const { cancelOpenVisits } = await import("@/services/landlord/siteVisits");
+    await cancelOpenVisits(mandate.listingId, {
+      exceptAgentId: agent.profileId,
+      actorId: null,
+      reason: "The landlord appointed another agent.",
+    });
   } else {
     // The Agent turned the mandate down: their proposal counts as withdrawn
     // (they may send a new one later) and their chat closes.

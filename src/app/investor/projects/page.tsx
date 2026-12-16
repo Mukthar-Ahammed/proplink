@@ -8,7 +8,10 @@ import { Role } from "@/generated/prisma/enums";
 import { requirePageRole } from "@/lib/authz";
 import { formatPence, statusLabel } from "@/services/projects/common";
 import { favouriteIds, MAX_COMPARE } from "@/services/projects/community";
+import { myLeadProposals, openLeadProjects } from "@/services/projects/leadCompetition";
 import { listInvestorProjects } from "@/services/projects/portal";
+
+import { LeadLists } from "./LeadLists";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Investor — Projects", robots: { index: false } };
@@ -23,13 +26,22 @@ export default async function InvestorProjectsPage({
 }) {
   const session = await requirePageRole(Role.INVESTOR);
   const params = await searchParams;
-  const [all, saved] = await Promise.all([
-    listInvestorProjects(params),
+  const actor = {
+    profileId: session.user.authUserId,
+    legacyUserId: session.user.id,
+    role: session.user.role,
+  };
+  const [all, saved, openForLead, myProposals] = await Promise.all([
+    listInvestorProjects(params, session.user.authUserId),
     favouriteIds(session.user.authUserId),
+    // ADR-097: Lead-stage rounds (eligible Leads only) and the Investor's proposals.
+    openLeadProjects(actor),
+    myLeadProposals(actor),
   ]);
   const projects = params.saved === "1" ? all.filter((p) => saved.has(p.id)) : all;
   return (
     <PortalSection title="Investment projects">
+      <LeadLists open={openForLead} mine={myProposals} />
       <Form action="" className="mb-5 flex flex-wrap items-end gap-3" role="search">
         <label className="text-sm text-primary">
           Search

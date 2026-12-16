@@ -59,10 +59,10 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("content-security-policy", contentSecurityPolicy);
   requestHeaders.set("x-pathname", pathname);
 
-  if (
-    isFlipperPath(pathname) &&
-    !(env.FLIPPER_FLOWS_ENABLED && env.FINANCIAL_PROMOTIONS_REVIEWED)
-  ) {
+  // Retired: Developer Brief v3.0 §2 makes PropLink refurbishment-only
+  // (ADR-094, OD-59). The investor-buys routes answer 404 whatever the flags;
+  // the code and data are kept.
+  if (isFlipperPath(pathname)) {
     const response = pathname.startsWith("/api/")
       ? NextResponse.json({ error: "Not found" }, { status: 404 })
       : NextResponse.rewrite(new URL("/403", request.url), { status: 404 });

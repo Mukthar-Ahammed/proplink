@@ -11,6 +11,15 @@ const STATUS: Record<string, string> = {
   VOIDED: "Voided",
 };
 
+/** ADR-101: the project agreement and the four pair agreements. */
+const KIND: Record<string, string> = {
+  PROJECT: "Project agreement",
+  LANDLORD_AGENT: "Landlord and Agent",
+  LANDLORD_INVESTOR: "Landlord and investors",
+  AGENT_INVESTOR: "Agent and investors",
+  INVESTOR_CO_INVESTOR: "Lead Investor and Co-Investors",
+};
+
 const ROLE: Record<string, string> = {
   INVESTOR: "Investor",
   LANDLORD: "Landlord",
@@ -38,6 +47,11 @@ export function AgreementList({
         <li key={agreement.id} className="rounded-lg border border-line bg-white p-4">
           <p className="font-semibold text-primary">
             {agreement.title} · version {agreement.version}
+          </p>
+          <p className="text-xs text-muted" data-testid="agreement-kind">
+            {KIND[agreement.kind]}
+            {agreement.aiUsed &&
+              " · Drafted with AI help, then edited and approved by the Solicitor"}
           </p>
           <p className="text-sm text-muted" data-testid="agreement-status">
             {STATUS[agreement.status]}
@@ -77,6 +91,46 @@ export function AgreementList({
                   {agreement.cancellationPaymentGBP !== null &&
                     `Cancellation payment: ${formatPence(agreement.cancellationPaymentGBP)}. `}
                   {agreement.cancellationTerms}
+                </dd>
+              </div>
+            )}
+            {agreement.agentSalesFee && (
+              <div className="sm:col-span-2" data-testid="agreement-agent-fee">
+                <dt className="text-xs font-medium text-muted uppercase">
+                  Agent&apos;s sales fee
+                </dt>
+                <dd className="text-body">
+                  {agreement.agentSalesFee.basisPoints !== null
+                    ? `${agreement.agentSalesFee.basisPoints / 100}% of the sale price`
+                    : formatPence(agreement.agentSalesFee.fixedGBP ?? BigInt(0))}
+                  , paid by the Solicitor from the sale before net profit. The
+                  Agent&apos;s profit bonus is their share below.
+                </dd>
+              </div>
+            )}
+            {agreement.platformFeeBasisPoints !== null && (
+              <div className="sm:col-span-2" data-testid="agreement-platform-fee">
+                <dt className="text-xs font-medium text-muted uppercase">Platform fee</dt>
+                <dd className="text-body">
+                  {agreement.platformFeeBasisPoints / 100}% of net profit, deducted by the
+                  Solicitor at settlement before the profit is shared.
+                </dd>
+              </div>
+            )}
+            {agreement.solicitorFee && (
+              <div className="sm:col-span-2" data-testid="agreement-solicitor-fee">
+                <dt className="text-xs font-medium text-muted uppercase">
+                  Solicitor&apos;s fee
+                </dt>
+                <dd className="text-body">
+                  {agreement.solicitorFee.firm}:{" "}
+                  {formatPence(agreement.solicitorFee.feeGBP)} fixed fee +{" "}
+                  {formatPence(agreement.solicitorFee.disbursementsGBP)} disbursements
+                  {agreement.solicitorFee.disbursementsNote
+                    ? ` (${agreement.solicitorFee.disbursementsNote})`
+                    : ""}
+                  , as confirmed in the Solicitor&apos;s bid. It changes only if the
+                  parties agree.
                 </dd>
               </div>
             )}

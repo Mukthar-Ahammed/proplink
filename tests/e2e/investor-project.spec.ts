@@ -13,9 +13,10 @@ import { runId } from "./helpers/runId";
  * - acceptance criterion 8: the seeded investor's Capital Contribution
  *   Calculator previews the share, blocks over-subscription, and the pledge
  *   is recorded with the server's share.
- * The Landlord, mandate and Lead approval are set up directly (they are
- * covered by the database tests). Phase 4 tables are append-only, so the
- * project is closed (not deleted) afterwards.
+ * The Landlord, mandate, the report with its agreed price (ADR-093) and the
+ * Lead approval are set up directly (they are covered by the database
+ * tests). Phase 4 tables are append-only, so the project is closed (not
+ * deleted) afterwards.
  */
 test.skip(!hasDb, "requires the development database");
 
@@ -25,6 +26,9 @@ const LEAD_ID = randomUUID();
 const LISTING_ID = randomUUID();
 const PROPOSAL_ID = randomUUID();
 const MANDATE_ID = randomUUID();
+const REPORT_ID = randomUUID();
+/** £150,000: the price the Landlord agreed, which publishing fixes (ADR-093). */
+const AGREED_PRICE = "15000000";
 const TITLE = `E2E project ${RUN}`;
 let projectId = "";
 let investorProfileId = "";
@@ -84,6 +88,61 @@ test.beforeAll(async () => {
        "endsAt" = now() + interval '6 months' WHERE id = $1`,
     [MANDATE_ID],
   );
+  // ADR-093: publishing needs the Agent's submitted report, with a complete
+  // future vision, and the Landlord's agreement to the price it proposes.
+  await q(
+    `INSERT INTO public.agent_property_reports (id, "listingId", "agentId", title, "valueNowGBP",
+       "proposedPriceGBP", "forecastSaleGBP", version, "submittedAt", "updatedAt")
+     VALUES ($1, $2, $3, 'Agent report', 16000000, $4, 25000000, 1, now(), now())`,
+    [REPORT_ID, LISTING_ID, agent.id, AGREED_PRICE],
+  );
+  const snapshot = {
+    title: "Agent report",
+    description: "Three-bed terrace inspected on a site visit.",
+    descriptionSource: "AGENT",
+    facts: {},
+    conditions: [],
+    works: { lowGBP: "2500000", highGBP: "3000000", notes: null },
+    valuation: { nowGBP: "16000000", afterWorksGBP: "25000000" },
+    price: { proposedGBP: AGREED_PRICE },
+    valuationComparables: [
+      {
+        description: "Similar terrace, same street",
+        priceGBP: "15800000",
+        soldOn: null,
+        source: null,
+      },
+    ],
+    futureVision: {
+      budget: [
+        { label: "Strip-out and kitchen", lowGBP: "1200000", highGBP: "1500000" },
+        { label: "Roof and rewire", lowGBP: "1300000", highGBP: "1500000" },
+      ],
+      targetFinishOn: new Date(Date.now() + 270 * 86_400_000).toISOString().slice(0, 10),
+      forecastSaleGBP: "25000000",
+      comparables: [
+        {
+          description: "Refurbished three-bed terrace nearby",
+          priceGBP: "24500000",
+          soldOn: "2026-06-01",
+          source: "Land Registry",
+        },
+      ],
+    },
+    files: [],
+    visitedAt: null,
+  };
+  await q(
+    `INSERT INTO public.agent_property_report_versions ("reportId", version, snapshot)
+     VALUES ($1, 1, $2)`,
+    [REPORT_ID, JSON.stringify(snapshot)],
+  );
+  await q(
+    `INSERT INTO public.listing_price_agreements (id, "listingId", "mandateId", "reportId",
+       "reportVersion", "priceGBP", "agreedBy")
+     VALUES ($1, $2, $3, $4, 1, $5, $6)`,
+    [randomUUID(), LISTING_ID, MANDATE_ID, REPORT_ID, AGREED_PRICE, LANDLORD_ID],
+  );
   // The seeded investor needs an active Co-Investor subscription to pledge.
   await q(
     `INSERT INTO public.subscriptions (id, "profileId", audience, interval, provider, "providerSubscriptionId",
@@ -129,7 +188,8 @@ test("the Agent publishes; an investor pledges with the calculator (criteria 5 a
   await agentPage
     .getByLabel("Funding deadline")
     .fill(new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10));
-  await agentPage.getByLabel("Purchase amount").fill("150000");
+  // ADR-093: the purchase amount is the agreed price and cannot be typed.
+  await expect(agentPage.getByLabel("Purchase amount")).toHaveValue("150000");
   await agentPage.getByLabel("Market value").fill("220000");
   await agentPage.getByRole("button", { name: "Publish to the Investor Portal" }).click();
   await agentPage.waitForURL(/\/agent\/projects\/[0-9a-f-]{36}$/, { timeout: 60_000 });
@@ -183,15 +243,29 @@ test("the Agent publishes; an investor pledges with the calculator (criteria 5 a
   await expect(property).not.toContainText("9 Hidden Lane");
   await expect(investorPage.locator("body")).not.toContainText(`Landlord title ${RUN}`);
 
+  // ADR-088: co-investors wait until the Lead has pledged their anchor.
   await investorPage.goto(`/investor/projects/${projectId}?tab=invest`);
   await investorPage.waitForLoadState("networkidle");
+  await expect(investorPage.getByTestId("waiting-for-lead")).toBeVisible();
+  await expect(investorPage.getByTestId("lead-commitment")).toContainText(
+    "not pledged yet",
+  );
+  // The Lead anchors £10,000 (10% of £100,000), set up directly.
+  await q(
+    `INSERT INTO public.project_pledges (id, "projectId", "investorId", "amountGBP", "idempotencyKey", "updatedAt")
+     VALUES ($1, $2, $3, 1000000, $4, now())`,
+    [randomUUID(), projectId, LEAD_ID, `e2e-lead-${RUN}`],
+  );
+  await investorPage.reload();
+  await investorPage.waitForLoadState("networkidle");
+  await expect(investorPage.getByTestId("lead-commitment")).toContainText("pledged");
   const amount = investorPage.getByLabel("Your pledge (£)");
   const pledge = investorPage.getByRole("button", {
     name: "Pledge (expression of interest)",
   });
   await amount.fill("250000");
   await expect(investorPage.getByTestId("pledge-preview")).toContainText(
-    "Only £100,000 remains unfunded",
+    "Only £90,000 remains unfunded",
   );
   await expect(pledge).toBeDisabled();
   await amount.fill("25000");
@@ -204,7 +278,7 @@ test("the Agent publishes; an investor pledges with the calculator (criteria 5 a
   });
   await expect(investorPage.getByTestId("my-pledge")).toContainText("share 25.0000%");
   await expect(investorPage.getByTestId("funding-progress")).toContainText(
-    "£75,000 remains",
+    "£65,000 remains",
   );
 
   const [row] = await q<{ amount: string }>(

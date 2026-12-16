@@ -6,6 +6,7 @@ import type { BillingInterval, SubscriptionAudience } from "@/generated/prisma/e
 import {
   BillingSignatureError,
   BillingUnavailableError,
+  SOLICITOR_FEE_PURPOSE,
   toAudience,
   toSubscriptionStatus,
   type BillingEvent,
@@ -19,12 +20,17 @@ const AUDIENCE_NAME: Record<SubscriptionAudience, string> = {
   AGENT: "PropLink Agent subscription",
   LEAD_INVESTOR: "PropLink Lead Investor subscription",
   CO_INVESTOR: "PropLink Co-Investor subscription",
+  SOLICITOR: "PropLink Solicitor subscription",
 };
 
 const id = (value: string | { id: string } | null | undefined): string | null =>
   value == null ? null : typeof value === "string" ? value : value.id;
 
-/** Stripe Checkout + Customer Portal + verified webhooks (subscriptions only). */
+/**
+ * Stripe Checkout + Customer Portal + verified webhooks: subscriptions, and
+ * (ADR-087) one-off solicitor fees paid straight to the firm's connected
+ * account. Never investment money.
+ */
 export class StripeBillingProvider implements BillingProvider {
   readonly name = "stripe" as const;
   private readonly stripe: Stripe;
@@ -174,6 +180,121 @@ export class StripeBillingProvider implements BillingProvider {
     return { url: session.url };
   }
 
+  // ── ADR-087: solicitor fees (Stripe Connect, paid straight to the firm) ──
+
+  async createPayoutAccount(input: { firmId: string; firmName: string; email: string }) {
+    const account = await this.call(() =>
+      this.stripe.accounts.create({
+        type: "express",
+        country: "GB",
+        email: input.email,
+        business_type: "company",
+        business_profile: { name: input.firmName },
+        capabilities: {
+          card_payments: { requested: true },
+          transfers: { requested: true },
+        },
+        metadata: { firmId: input.firmId, purpose: SOLICITOR_FEE_PURPOSE },
+      }),
+    );
+    return { accountId: account.id };
+  }
+
+  async createPayoutOnboardingLink(input: {
+    accountId: string;
+    refreshUrl: string;
+    returnUrl: string;
+  }) {
+    const link = await this.call(() =>
+      this.stripe.accountLinks.create({
+        account: input.accountId,
+        refresh_url: input.refreshUrl,
+        return_url: input.returnUrl,
+        type: "account_onboarding",
+      }),
+    );
+    return { url: link.url };
+  }
+
+  async getPayoutAccountStatus(accountId: string) {
+    const account = await this.call(() => this.stripe.accounts.retrieve(accountId));
+    return {
+      payoutsEnabled:
+        account.charges_enabled === true &&
+        account.payouts_enabled === true &&
+        account.capabilities?.transfers === "active",
+    };
+  }
+
+  async createFeeCheckoutSession(input: {
+    invoiceId: string;
+    projectId: string;
+    payerProfileId: string;
+    payerEmail: string;
+    amountPence: number;
+    description: string;
+    destinationAccountId: string;
+    successUrl: string;
+    cancelUrl: string;
+    expiresAt: Date;
+  }) {
+    const metadata = {
+      purpose: SOLICITOR_FEE_PURPOSE,
+      invoiceId: input.invoiceId,
+      projectId: input.projectId,
+      profileId: input.payerProfileId,
+    };
+    const session = await this.call(() =>
+      this.stripe.checkout.sessions.create(
+        {
+          mode: "payment",
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: "gbp",
+                unit_amount: input.amountPence,
+                product_data: { name: input.description },
+              },
+            },
+          ],
+          customer_email: input.payerEmail,
+          client_reference_id: input.payerProfileId,
+          // The firm is the merchant and receives the whole amount; PropLink
+          // takes no application fee (OD-41: no referral fees).
+          payment_intent_data: {
+            on_behalf_of: input.destinationAccountId,
+            transfer_data: { destination: input.destinationAccountId },
+            metadata,
+          },
+          metadata,
+          expires_at: Math.floor(input.expiresAt.getTime() / 1000),
+          success_url: input.successUrl,
+          cancel_url: input.cancelUrl,
+        },
+        // A retried request never opens a second Checkout for the same start.
+        { idempotencyKey: `fee-${input.invoiceId}-${input.expiresAt.getTime()}` },
+      ),
+    );
+    if (!session.url) throw new BillingUnavailableError("no_checkout_url");
+    return { sessionId: session.id, url: session.url };
+  }
+
+  async refundFeePayment(input: { paymentRef: string; invoiceId: string }) {
+    const refund = await this.call(() =>
+      this.stripe.refunds.create(
+        {
+          payment_intent: input.paymentRef,
+          // Takes the money back from the firm's account too.
+          reverse_transfer: true,
+          metadata: { purpose: SOLICITOR_FEE_PURPOSE, invoiceId: input.invoiceId },
+        },
+        { idempotencyKey: `fee-refund-${input.invoiceId}` },
+      ),
+    );
+    return { refundRef: refund.id };
+  }
+
   parseWebhook(rawBody: string, headers: Headers): BillingEvent {
     let event: Stripe.Event;
     try {
@@ -198,12 +319,34 @@ function normalise(event: Stripe.Event): BillingEventData {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object;
+      if (
+        session.mode === "payment" &&
+        session.metadata?.purpose === SOLICITOR_FEE_PURPOSE
+      ) {
+        return {
+          kind: "fee_checkout_completed",
+          sessionId: session.id,
+          invoiceId: session.metadata.invoiceId ?? null,
+          paymentRef: id(session.payment_intent),
+          amountPence: session.amount_total ?? 0,
+          paid: session.payment_status === "paid",
+        };
+      }
       if (session.mode !== "subscription") return { kind: "ignored" };
       return {
         kind: "checkout_completed",
         profileId: session.client_reference_id ?? session.metadata?.profileId ?? null,
         customerId: id(session.customer),
         subscriptionId: id(session.subscription),
+      };
+    }
+    case "checkout.session.expired": {
+      const session = event.data.object;
+      if (session.metadata?.purpose !== SOLICITOR_FEE_PURPOSE) return { kind: "ignored" };
+      return {
+        kind: "fee_checkout_expired",
+        sessionId: session.id,
+        invoiceId: session.metadata.invoiceId ?? null,
       };
     }
     case "customer.subscription.created":

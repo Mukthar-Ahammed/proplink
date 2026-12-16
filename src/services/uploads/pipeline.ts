@@ -19,6 +19,7 @@ import {
   MockMalwareScanner,
   type MalwareScanProvider,
 } from "@/services/uploads/scanner";
+import { stripImageMetadata } from "@/services/uploads/stripMetadata";
 import { declaredTypeMatches, detectFileType } from "@/services/uploads/sniff";
 
 /**
@@ -281,11 +282,25 @@ export async function uploadFile(
     );
   }
 
+  // ADR-085: images lose their metadata (EXIF GPS can reveal an address)
+  // before anyone can open them. A file that can't be cleaned is refused.
+  const stored = detected?.previewableImage
+    ? stripImageMetadata(input.bytes, detected.mime)
+    : input.bytes;
+  if (!stored) {
+    return reject(
+      UploadStatus.REJECTED_TYPE,
+      { declared: declaredType, detected: detected?.mime ?? null, reason: "malformed" },
+      UPLOAD_MESSAGES.type,
+      415,
+    );
+  }
+
   const fileKey = `files/${id}`;
   await store.put(
     "private",
     fileKey,
-    input.bytes,
+    stored,
     detected?.mime ?? "application/octet-stream",
   );
   await store.delete("quarantine", quarantineKey);
@@ -297,6 +312,7 @@ export async function uploadFile(
       storageKey: fileKey,
       detectedType: detected?.mime ?? null,
       previewable,
+      sizeBytes: stored.length,
     },
   });
   return { ok: true, fileId: id, previewable };

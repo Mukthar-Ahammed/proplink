@@ -23,7 +23,10 @@ import { notifyProfile, poundsToPence } from "@/services/landlord/marketplace";
 import { isProjectMember } from "@/services/projects/community";
 import { bad, databaseRule, PROJECT_PATH, type Actor } from "@/services/projects/common";
 import { assertNoInvestmentPayments } from "@/services/projects/pledges";
-import { solicitorProjectId } from "@/services/projects/solicitorAccess";
+import {
+  isProjectSolicitor,
+  solicitorWorkspace,
+} from "@/services/projects/solicitorAccess";
 
 /**
  * Funds tracking, costs, milestones, updates and changes (Phase 4 Task 7,
@@ -44,6 +47,8 @@ type Role4 = "AGENT" | "SOLICITOR" | "ADMIN" | "LEAD" | "INVESTOR" | "LANDLORD";
 export async function projectRelation(
   viewer: Actor,
   projectId: string,
+  /** Read paths only: a Solicitor whose workspace closed still reads it. */
+  options: { read?: boolean } = {},
 ): Promise<Role4 | null> {
   if (!uuid.safeParse(projectId).success) return null;
   const project = await db.investorProject.findUnique({
@@ -59,7 +64,10 @@ export async function projectRelation(
   if (viewer.role === Role.AGENT)
     return project.agentId === viewer.profileId ? "AGENT" : null;
   if (viewer.role === Role.SOLICITOR) {
-    return (await solicitorProjectId(viewer)) === projectId ? "SOLICITOR" : null;
+    if (options.read) {
+      return (await solicitorWorkspace(viewer, projectId)) ? "SOLICITOR" : null;
+    }
+    return (await isProjectSolicitor(viewer, projectId)) ? "SOLICITOR" : null;
   }
   if (viewer.role === Role.LANDLORD) {
     return project.listing.ownerId === viewer.profileId ? "LANDLORD" : null;
@@ -677,7 +685,7 @@ export async function advanceProject(
  * them, never funds statuses or changes; managers see everything.
  */
 export async function worksView(viewer: Actor, projectId: string) {
-  const relation = await projectRelation(viewer, projectId);
+  const relation = await projectRelation(viewer, projectId, { read: true });
   if (!relation) return null;
   const manager =
     relation === "AGENT" || relation === "SOLICITOR" || relation === "ADMIN";

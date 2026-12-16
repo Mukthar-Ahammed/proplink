@@ -1,9 +1,22 @@
 # PropLink UK — Product Context
 
 > Living document. Update whenever product scope, constraints or phase change
-> (see AGENTS.md § living-docs rule). Business source of truth: the three PDFs in
-> `docs/business/`; roadmap and rules: `PROPLINK_PHASE_PROMPTS.md`. The older
+> (see AGENTS.md § living-docs rule). Business source of truth (ADR-094): the
+> client's Developer Brief v3.0 in `docs/business/`, then the earlier PDFs there
+> where the brief is silent; v3.0 work: `BRIEF-V3-PHASE-PLAN.md`; roadmap that
+> built the app: `PROPLINK_PHASE_PROMPTS.md`. The older
 > `PropLink_UK_Master_Document.md` is superseded (ADR-019).
+>
+> **Brief v3.0 in one paragraph:** the same pipeline, refurbishment-only, with a
+> scored competition at each stage: agents compete for the Landlord's property
+> and the Landlord agrees the price before publishing; Lead Investors send
+> sealed proposals with proof of funds; Solicitors bid on fee and reviews;
+> Co-Investors make offers. Scores use published, Admin-set weights. PropLink
+> takes 1% of net profit at settlement (off until legal check), and members
+> book calls inside the app. Built so far: scoring and settings (ADR-091),
+> agent competition (ADR-092), price agreement and future vision (ADR-093);
+> see `docs/V3-RESUME.md`. The rest of this document describes the app as
+> built before v3.0 and stays true until each v3.0 phase ships.
 
 ## What we are building
 
@@ -16,20 +29,21 @@ placements.
 before an Agent can access it → an authorised Agent manages the mandate → an
 eligible Investor may register an expression of interest → a Retail Buyer may
 purchase through the Agent. The app does not custody, escrow or transfer
-investment funds; subscriptions are the only in-app payments in the current
-business model.
+investment funds. The in-app payments are subscriptions and (ADR-087, off
+until compliance sign-off) the project Solicitor's invoiced fees, paid by the
+Lead Investor by card straight to the law firm.
 
 ## Roles
 
-| Role        | Side                 | Key actions                                                                                       |
-| ----------- | -------------------- | ------------------------------------------------------------------------------------------------- |
-| `LANDLORD`  | Supply               | Submit private property details and documents for Admin review; never public self-publish         |
-| `AGENT`     | Intermediary         | Admin-invited; manage an authorised mandate, listings, enquiries and buyer pipeline               |
-| `INVESTOR`  | Capital interest     | Complete KYC and subscription checks; Lead / Co-Investor capability is project-scoped, EOI only   |
-| `BUYER`     | Demand               | Browse approved public listings, enquire, book viewings and submit offers                         |
-| `SOLICITOR` | Project professional | Access only assigned projects; manage legal documentation and record external fund-status updates |
-| `ADMIN`     | Governance           | Invite Agents, review listings, moderate users/KYC and authorise sensitive project access         |
-| Advertiser  | Promotion            | Admin-approved, clearly labelled sponsored placements in designated areas only                    |
+| Role        | Side                                                                                         | Key actions                                                                                                                                                                                                           |
+| ----------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LANDLORD`  | Supply                                                                                       | Submit the basics (postcode, street, type, quick condition, outcome, ownership document) for Admin review; the listing text is written for them; agents visit and add the detail (ADR-083); never public self-publish |
+| `AGENT`     | Intermediary                                                                                 | Admin-invited; manage an authorised mandate, listings, enquiries and buyer pipeline                                                                                                                                   |
+| `INVESTOR`  | Capital interest                                                                             | Complete KYC and subscription checks; Lead / Co-Investor capability is project-scoped, EOI only                                                                                                                       |
+| `BUYER`     | Demand                                                                                       | Browse approved public listings, enquire, book viewings and submit offers                                                                                                                                             |
+| `SOLICITOR` | Project professional (from an Admin-approved firm; one login across their projects, ADR-086) | Access only assigned projects; manage legal documentation and record external fund-status updates                                                                                                                     |
+| `ADMIN`     | Governance                                                                                   | Invite Agents, review listings, moderate users/KYC and authorise sensitive project access                                                                                                                             |
+| Advertiser  | Promotion                                                                                    | Admin-approved, clearly labelled sponsored placements in designated areas only                                                                                                                                        |
 
 ## Portals
 
@@ -63,7 +77,10 @@ WATER_DAMAGE · FIRE_DAMAGE
 1. **No investment money handling.** The app must not charge, custody, escrow,
    or transfer pooled investment funds. Expressions of interest are non-binding
    records; `SYNDICATE_PAYMENTS_ENABLED=false` is enforced at server startup.
-   Subscription fees are the only in-app payments in the current model.
+   In-app payments are subscription fees and, from ADR-087 (flag
+   `SOLICITOR_FEE_PAYMENTS_ENABLED`, off until sign-off), the Solicitor's
+   invoiced fees paid by the Lead Investor straight to the firm's own Stripe
+   account. Deposits and completion money are only tracked, never taken.
 2. **KYC and access gates.** KYC is server-side; sensitive project documents
    require approved KYC and authorised project access. Retention and legal-hold
    behavior must follow the business/legal decisions, not be inferred from UI.
@@ -79,6 +96,8 @@ Native mobile apps · Elasticsearch · premium AVM data (Hometrack) · real capi
 movement · multi-language.
 
 ## Current phase
+
+**Brief v3.0 (2026-12-15):** Brief v3.0 phases V3-0 to V3-7 are built on `design-refresh` (uncommitted): platform settings and scoring, Solicitor membership, Agent, Lead Investor, Solicitor and Co-Investor competitions, the 1% platform fee (off), client-account view, reviews and reputation, booked calls (test provider), agreement drafting with AI help, web push (test sender), and the V3-7 hardening (ADR-091 to ADR-108). Where it stands: `docs/V3-RESUME.md`. Not launched: the legal gates in `docs/compliance/V3-LEGAL-GATES.md` have no sign-off, and the owner's checks in `docs/MANUAL_CHECKS.md` (Brief v3.0 section) are not done. Only V3-2 task 8 (AI before/after images, optional) is not built.
 
 **Phase 2 — Landlord Listings, Admin Queue, Agent Interest and Exclusive
 Mandates: in progress** on `phase-2-landlord-pipeline` (started 2026-11-18).

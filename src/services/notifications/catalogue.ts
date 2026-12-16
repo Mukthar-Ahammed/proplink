@@ -40,6 +40,8 @@ const CHAT_ROLES: readonly Role[] = [
   Role.AGENT,
   Role.INVESTOR,
   Role.BUYER,
+  // ADR-100: the project's Solicitor chats with each party.
+  Role.SOLICITOR,
 ];
 
 export const NOTIFICATION_EVENTS: readonly NotificationEvent[] = [
@@ -143,6 +145,84 @@ export const NOTIFICATION_EVENTS: readonly NotificationEvent[] = [
     mandatory: false,
     deliveredInPhase: 2,
   },
+  // Site visits (ADR-084).
+  {
+    key: "visit.landlord",
+    label: "Agent visit requests",
+    description:
+      "An agent asked to visit your property, cancelled a visit or marked it done, and visit reminders.",
+    roles: [Role.LANDLORD],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
+  {
+    key: "visit.agent",
+    label: "Visit decisions",
+    description:
+      "A landlord accepted, declined or cancelled your visit, and visit reminders.",
+    roles: [Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
+  {
+    key: "report.submitted",
+    label: "Agent property reports",
+    description: "An agent sent or updated their detailed report on your property.",
+    roles: [Role.LANDLORD],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
+  {
+    key: "solicitor.application",
+    label: "Solicitor application",
+    description:
+      "Your application or fee schedule was received, approved or needs changes.",
+    roles: [Role.SOLICITOR],
+    defaults: { inApp: true, email: true },
+    mandatory: true,
+    deliveredInPhase: 1,
+  },
+  {
+    key: "solicitor.support",
+    label: "Replies from PropLink",
+    description: "PropLink replied in your application's support chat.",
+    roles: [Role.SOLICITOR],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 1,
+  },
+  // ADR-110: the agent competition round (ADR-092) tells both sides by email.
+  {
+    key: "competition.scored",
+    label: "Offers closed and scored",
+    description:
+      "Offers on a property closed and were scored: the landlord's table, or your own rank.",
+    roles: [Role.LANDLORD, Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
+  {
+    key: "competition.shortlisted",
+    label: "Shortlisted for a visit",
+    description: "A landlord shortlisted you for a free valuation visit.",
+    roles: [Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
+  {
+    key: "price.agreed",
+    label: "Price agreed",
+    description: "The landlord agreed the price in your property report.",
+    roles: [Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 2,
+  },
   // Chat along every allowed pair (Phase 3).
   {
     key: "chat.authorised",
@@ -159,6 +239,17 @@ export const NOTIFICATION_EVENTS: readonly NotificationEvent[] = [
     description: "Someone sent you a message.",
     roles: CHAT_ROLES,
     defaults: { inApp: true, email: false },
+    mandatory: false,
+    deliveredInPhase: 3,
+  },
+  // V3-6 (ADR-105): booked calls inside a chat.
+  {
+    key: "chat.call",
+    label: "Booked calls",
+    description:
+      "Someone asked you for a call, answered your request, or a call summary is due.",
+    roles: CHAT_ROLES,
+    defaults: { inApp: true, email: true },
     mandatory: false,
     deliveredInPhase: 3,
   },
@@ -190,6 +281,26 @@ export const NOTIFICATION_EVENTS: readonly NotificationEvent[] = [
     roles: [Role.INVESTOR],
     defaults: { inApp: true, email: true },
     mandatory: false,
+    deliveredInPhase: 4,
+  },
+  {
+    key: "project.solicitor",
+    label: "Choosing the project solicitor",
+    description:
+      "The Lead Investor chose a solicitor firm, the agent raised a conflict, or PropLink appointed or turned down the choice.",
+    roles: [Role.INVESTOR, Role.AGENT],
+    defaults: { inApp: true, email: true },
+    mandatory: false,
+    deliveredInPhase: 4,
+  },
+  {
+    key: "project.solicitor_fees",
+    label: "Solicitor invoices and payments",
+    description:
+      "The project solicitor sent or cancelled an invoice, an invoice was paid or refunded, or a payment to the firm's client account is due or was confirmed.",
+    roles: [Role.INVESTOR, Role.SOLICITOR],
+    defaults: { inApp: true, email: true },
+    mandatory: true,
     deliveredInPhase: 4,
   },
   {

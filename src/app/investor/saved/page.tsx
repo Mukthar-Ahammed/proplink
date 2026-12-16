@@ -27,7 +27,7 @@ export default async function InvestorSavedPage() {
 
   // Scoped by the viewer's own ids in the queries — never filtered after the fact.
   const [visible, starred, properties] = await Promise.all([
-    listInvestorProjects({}),
+    listInvestorProjects({}, session.user.authUserId),
     favouriteIds(session.user.authUserId),
     db.savedProperty.findMany({
       where: { userId: session.user.id },

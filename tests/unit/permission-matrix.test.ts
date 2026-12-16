@@ -394,7 +394,8 @@ describe("permission matrix (section 5)", () => {
     ]);
     expect(register!.target[Role.AGENT]).toBe("deny");
     expect(register!.target[Role.ADMIN]).toBe("deny");
-    expect(register!.target[Role.SOLICITOR]).toBe("deny");
+    // ADR-095 (Brief v3.0 §3): Solicitors apply publicly, then an Admin approves.
+    expect(register!.target[Role.SOLICITOR]).toBe("allow");
   });
 
   for (const row of PERMISSION_MATRIX) {

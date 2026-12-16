@@ -11,6 +11,7 @@ vi.mock("@/lib/db", () => ({
     notificationPreference: { deleteMany: vi.fn() },
     savedSearch: { deleteMany: vi.fn() },
     savedProperty: { deleteMany: vi.fn() },
+    siteVisit: { updateMany: vi.fn() },
     verificationToken: { deleteMany: vi.fn() },
     kycRecord: { deleteMany: vi.fn() },
     auditLog: { create: vi.fn() },
@@ -38,6 +39,13 @@ describe("eraseUser (GDPR right to erasure)", () => {
     expect(update.where).toEqual({ id: "u1" });
     expect(update.data.email).toBe("erased-u1@anonymised.invalid");
     expect(update.data.name).toBe("Erased User");
+    // ADR-084: open visits end and the member's visit notes are cleared.
+    const visits = mockDb.siteVisit.updateMany.mock.calls.map((call) => call[0].data);
+    expect(visits).toEqual([
+      expect.objectContaining({ status: "CANCELLED", cancelledBy: null }),
+      { agentMessage: null },
+      { accessNotes: null },
+    ]);
     expect(update.data.passwordHash).toBeNull();
     expect(update.data.active).toBe(false);
     expect(mockDb.profile.update).toHaveBeenCalledWith({

@@ -33,6 +33,7 @@ function Field({
   type = "text",
   required = true,
   money = false,
+  readOnly = false,
 }: {
   label: string;
   name: string;
@@ -40,6 +41,7 @@ function Field({
   defaultValue?: string;
   type?: string;
   required?: boolean;
+  readOnly?: boolean;
   /** Shows a fixed £ prefix, so only the number is typed. */
   money?: boolean;
 }) {
@@ -48,6 +50,8 @@ function Field({
       name={name}
       type={type}
       required={required}
+      readOnly={readOnly}
+      aria-readonly={readOnly || undefined}
       defaultValue={defaultValue}
       inputMode={money ? "decimal" : name === "expectedMonths" ? "numeric" : undefined}
       placeholder={money ? "0" : undefined}
@@ -86,12 +90,15 @@ export function ProjectTermsForm({
   defaults = {},
   submitLabel,
   notice,
+  purchaseLocked = false,
 }: {
   action: (state: ProjectFormState, formData: FormData) => Promise<ProjectFormState>;
   hidden: Record<string, string>;
   defaults?: ProjectTermsDefaults;
   submitLabel: string;
   notice: string;
+  /** ADR-093: the purchase amount is the price the landlord agreed. */
+  purchaseLocked?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, IDLE);
   // Submitting through onSubmit (not the form's `action` prop) stops React
@@ -160,6 +167,10 @@ export function ProjectTermsForm({
           money
           name="purchase"
           defaultValue={defaults.purchase}
+          readOnly={purchaseLocked}
+          hint={
+            purchaseLocked ? "The price the landlord agreed; it can't change." : undefined
+          }
         />
         <Field
           label="Market value"

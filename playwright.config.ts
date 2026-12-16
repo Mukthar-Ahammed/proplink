@@ -24,7 +24,7 @@ export default defineConfig({
     {
       name: "mobile",
       use: { ...devices["Pixel 7"] },
-      testMatch: /(journeys|smoke)\.spec\.ts/,
+      testMatch: /(journeys|smoke|v3-pipeline)\.spec\.ts/,
     },
     {
       name: "firefox",

@@ -12,7 +12,13 @@ import { db } from "@/lib/db";
  * invite-only; Admin, Solicitor and Advertiser are created by Admin. The
  * database enforces the same list on sign-up intents.
  */
-export const SELF_SERVE_ROLES = [Role.LANDLORD, Role.INVESTOR, Role.BUYER] as const;
+// ADR-095: Solicitors apply publicly; Agents and Admins stay invite-only.
+export const SELF_SERVE_ROLES = [
+  Role.LANDLORD,
+  Role.INVESTOR,
+  Role.BUYER,
+  Role.SOLICITOR,
+] as const;
 
 export const signupSchema = z
   .object({

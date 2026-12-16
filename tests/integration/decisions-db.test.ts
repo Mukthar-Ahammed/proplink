@@ -59,7 +59,8 @@ async function status(projectId: string) {
 
 /** A project open for pledges, partly funded (one £60,000 pledge), past its deadline. */
 async function shortfallProject() {
-  const p = await fundedProject(client);
+  // Pledging resumes directly only on a nominated Lead's project (ADR-103).
+  const p = await fundedProject(client, "REFURBISHMENT", { lead: "legacy" });
   const sol = as(p.co, Role.INVESTOR);
   // Cancel the co-investor's pledge so the project is open again with £60,000 of £100,000.
   await cancelPledge(sol, p.pledgeIds[1]);
@@ -148,7 +149,7 @@ describe.skipIf(!hasDb)("project decisions (Task 9, Q44)", () => {
   });
 
   it("closes a project: every pledge released, chats ended, nothing reopens it", async () => {
-    const p = await fundedProject(client);
+    const p = await fundedProject(client, "REFURBISHMENT", { lead: "legacy" });
     // A project chat that should end with the project.
     const chat = await ensureProjectThread(
       { profileId: p.co.profileId, role: Role.INVESTOR },

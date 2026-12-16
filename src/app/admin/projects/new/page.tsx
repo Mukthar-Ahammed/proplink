@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { ProjectTermsForm } from "@/components/projects/ProjectTermsForm";
 import { requireAdminPagePermission } from "@/lib/authz";
+import { publishingPrice } from "@/services/landlord/priceAgreement";
 import { PROJECT_RESPONSIBILITY_NOTICE } from "@/services/projects/common";
 import { allPublishableMandates } from "@/services/projects/projects";
 
@@ -26,6 +27,8 @@ export default async function AdminPublishPage({
     (candidate) => candidate.id === mandateId,
   );
   if (!mandate) notFound();
+  // ADR-093: the same gate as the Agent's: agreed price and future vision.
+  const gate = await publishingPrice(mandate.id);
   return (
     <div className="max-w-3xl space-y-4">
       <h1 className="text-2xl font-bold text-primary">
@@ -35,12 +38,22 @@ export default async function AdminPublishPage({
         The project belongs to the mandated Agent; your action is recorded in the audit
         log.
       </p>
-      <ProjectTermsForm
-        action={adminPublishProjectAction}
-        hidden={{ mandateId: mandate.id }}
-        submitLabel="Publish on the Agent's behalf"
-        notice={PROJECT_RESPONSIBILITY_NOTICE}
-      />
+      {gate.ok ? (
+        <ProjectTermsForm
+          action={adminPublishProjectAction}
+          hidden={{ mandateId: mandate.id }}
+          defaults={{
+            purchase: (Number(gate.priceGBP) / 100).toFixed(2).replace(/\.00$/, ""),
+          }}
+          purchaseLocked
+          submitLabel="Publish on the Agent's behalf"
+          notice={PROJECT_RESPONSIBILITY_NOTICE}
+        />
+      ) : (
+        <p className="rounded-2xl border border-warning/30 bg-warning/5 p-4 text-sm text-body">
+          Not ready to publish: {gate.error}.
+        </p>
+      )}
     </div>
   );
 }

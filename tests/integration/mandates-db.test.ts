@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { legacyRound } from "../helpers/agent-competition-fixtures";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { authoriseTestAgent } from "../helpers/project-fixtures";
+import { completeSiteVisit } from "../helpers/site-visit-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -93,6 +95,7 @@ async function approvedListing(owner: Person, admin: Person): Promise<string> {
      VALUES ($1, $2, $2, 'APPROVED', 'Mandate terrace', 'Town-' || left($1::uuid::text, 8), now(), now(), $3, now())`,
     [id, owner.profileId, admin.profileId],
   );
+  await legacyRound(client, id);
   const fileId = randomUUID();
   await client.query(
     `INSERT INTO public.uploaded_files (id, "ownerId", purpose, status, "originalName",
@@ -123,6 +126,7 @@ const PROPOSAL = {
 };
 
 async function proposalFor(agent: Person, listingId: string): Promise<string> {
+  await completeSiteVisit(client, listingId, agent.profileId);
   const result = await submitProposal(asAgent(agent), listingId, PROPOSAL);
   if (!result.ok) throw new Error(result.error);
   return result.data.id;

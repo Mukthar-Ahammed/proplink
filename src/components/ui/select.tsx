@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { cn } from "@/lib/cn";
 
 export interface SelectOption {
@@ -19,15 +21,18 @@ export function Select({
   className,
   ...props
 }: SelectProps) {
+  // A label must name its control (WCAG 1.3.1): callers that pass no id get one.
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
   return (
     <div>
       {label && (
-        <label htmlFor={id} className="block text-sm font-medium text-body">
+        <label htmlFor={fieldId} className="block text-sm font-medium text-body">
           {label}
         </label>
       )}
       <select
-        id={id}
+        id={fieldId}
         className={cn(
           "mt-1.5 w-full rounded-xl border border-line bg-white px-4 py-2.5 text-sm text-primary transition-colors focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20",
           className,

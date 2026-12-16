@@ -3,9 +3,14 @@ import { redirect } from "next/navigation";
 
 import { ActionButton } from "@/components/projects/ActionButton";
 import { day } from "@/components/projects/format";
-import { replyAction, submitReviewAction } from "@/components/reviews/reviewActions";
+import {
+  appealReviewAction,
+  replyAction,
+  submitReviewAction,
+} from "@/components/reviews/reviewActions";
 import { Stars } from "@/components/reviews/StarRating";
 import { auth } from "@/lib/auth";
+import { myAppeals } from "@/services/reviews/appeals";
 import { myReviews, reviewOpportunities } from "@/services/reviews/reviews";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +23,55 @@ const STATUS: Record<string, string> = {
   HIDDEN: "Hidden by Admin",
 };
 const field = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-body";
+
+const APPEAL: Record<string, string> = {
+  OPEN: "Appeal sent; waiting for an Admin",
+  UPHELD: "Appeal upheld",
+  DISMISSED: "Appeal dismissed",
+};
+
+/** ADR-104: one appeal per review; shows its state once sent. */
+function Appeal({
+  reviewId,
+  appeal,
+  label,
+}: {
+  reviewId: string;
+  appeal: { status: string; decisionNote: string | null } | undefined;
+  label: string;
+}) {
+  if (appeal) {
+    return (
+      <p className="mt-2 text-xs text-muted" data-testid="review-appeal-state">
+        {APPEAL[appeal.status]}
+        {appeal.decisionNote ? `: ${appeal.decisionNote}` : ""}
+      </p>
+    );
+  }
+  return (
+    <details className="mt-2 text-sm">
+      <summary className="cursor-pointer text-accent">{label}</summary>
+      <div className="mt-2">
+        <ActionButton
+          action={appealReviewAction}
+          hidden={{ reviewId }}
+          label="Send appeal"
+          tone="secondary"
+        >
+          <textarea
+            name="reason"
+            required
+            minLength={10}
+            maxLength={2000}
+            rows={3}
+            className={field}
+            aria-label="Why the decision should change (one appeal per review)"
+          />
+        </ActionButton>
+      </div>
+    </details>
+  );
+}
 
 /**
  * Reviews for every signed-in role (Phase 5 Task 4, ADR-054): what you can
@@ -32,7 +86,15 @@ export default async function AccountReviewsPage() {
     legacyUserId: session.user.id,
     role: session.user.role,
   };
-  const [open, mine] = await Promise.all([reviewOpportunities(actor), myReviews(actor)]);
+  const [open, mine, appeals] = await Promise.all([
+    reviewOpportunities(actor),
+    myReviews(actor),
+    myAppeals(actor),
+  ]);
+  // Investor profiles are private (ADR-079): another investor or an Agent sees
+  // "Investor", not a name, in the list of reviews they wrote.
+  const showName = (subject: { role: string }) =>
+    subject.role !== "INVESTOR" || (actor.role !== "INVESTOR" && actor.role !== "AGENT");
 
   return (
     <main className="mx-auto w-full max-w-3xl space-y-10 px-4 py-10 sm:px-6">
@@ -41,7 +103,8 @@ export default async function AccountReviewsPage() {
         <p className="mt-2 text-sm text-muted">
           You can review someone once you have finished working with them on PropLink: a
           closed mandate, a sold project or a completed purchase. An Admin checks every
-          review before it is published.
+          review before it is published, helped by an automatic check. You can appeal a
+          decision about a review once.
         </p>
       </header>
 
@@ -122,6 +185,11 @@ export default async function AccountReviewsPage() {
                   <span className="text-muted">{day(review.createdAt)}</span>
                 </p>
                 <p className="mt-2 whitespace-pre-line text-body">{review.body}</p>
+                <Appeal
+                  reviewId={review.id}
+                  appeal={appeals.get(review.id)}
+                  label="Appeal this review"
+                />
                 {review.reply ? (
                   <p className="mt-2 border-l-2 border-line pl-3 text-body">
                     <span className="block text-xs font-semibold text-muted">
@@ -170,10 +238,14 @@ export default async function AccountReviewsPage() {
                 <p className="flex flex-wrap items-center gap-2">
                   <Stars rating={review.rating} />
                   <span className="text-muted">
-                    <PersonName
-                      name={review.subject.name ?? "Member"}
-                      verified={isVerified(review.subject)}
-                    />{" "}
+                    {showName(review.subject) ? (
+                      <PersonName
+                        name={review.subject.name ?? "Member"}
+                        verified={isVerified(review.subject)}
+                      />
+                    ) : (
+                      "Investor"
+                    )}{" "}
                     · {STATUS[review.status]}
                     {review.status === "REJECTED" && review.moderationNote
                       ? `: ${review.moderationNote}`
@@ -181,6 +253,13 @@ export default async function AccountReviewsPage() {
                   </span>
                 </p>
                 <p className="mt-2 whitespace-pre-line text-body">{review.body}</p>
+                {review.status === "REJECTED" && (
+                  <Appeal
+                    reviewId={review.id}
+                    appeal={appeals.get(review.id)}
+                    label="Appeal the decision"
+                  />
+                )}
               </li>
             ))}
           </ul>

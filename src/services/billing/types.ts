@@ -33,7 +33,21 @@ export type BillingEventData =
     }
   | { kind: "invoice_failed"; subscriptionId: string | null; customerId: string | null }
   | { kind: "invoice_paid"; subscriptionId: string | null }
+  /** ADR-087: a solicitor fee Checkout finished (paid is false until the money is in). */
+  | {
+      kind: "fee_checkout_completed";
+      sessionId: string;
+      invoiceId: string | null;
+      paymentRef: string | null;
+      amountPence: number;
+      paid: boolean;
+    }
+  /** ADR-087: a solicitor fee Checkout expired unpaid. */
+  | { kind: "fee_checkout_expired"; sessionId: string; invoiceId: string | null }
   | { kind: "ignored" };
+
+/** Metadata value that marks a Checkout as a solicitor fee (ADR-087). */
+export const SOLICITOR_FEE_PURPOSE = "solicitor_fee";
 
 export type BillingEvent = {
   id: string;
@@ -84,6 +98,45 @@ export interface BillingProvider {
   }): Promise<{ url: string }>;
   /** Verifies the signature over the exact raw body; throws BillingSignatureError. */
   parseWebhook(rawBody: string, headers: Headers): BillingEvent;
+
+  // ── ADR-087: solicitor fees, paid straight to the firm (Stripe Connect) ──
+
+  /** Creates the firm's own connected account. */
+  createPayoutAccount(input: {
+    firmId: string;
+    firmName: string;
+    email: string;
+  }): Promise<{ accountId: string }>;
+  /** A one-time link to the provider's hosted set-up for that account. */
+  createPayoutOnboardingLink(input: {
+    accountId: string;
+    refreshUrl: string;
+    returnUrl: string;
+  }): Promise<{ url: string }>;
+  /** Whether the account can take card payments and receive payouts. */
+  getPayoutAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean }>;
+  /**
+   * A one-off hosted Checkout for one solicitor invoice. The charge is made
+   * on behalf of the firm and the whole amount is transferred to its
+   * account: PropLink takes no fee (OD-41).
+   */
+  createFeeCheckoutSession(input: {
+    invoiceId: string;
+    projectId: string;
+    payerProfileId: string;
+    payerEmail: string;
+    amountPence: number;
+    description: string;
+    destinationAccountId: string;
+    successUrl: string;
+    cancelUrl: string;
+    expiresAt: Date;
+  }): Promise<{ sessionId: string; url: string }>;
+  /** Refunds the whole payment and takes the money back from the firm. */
+  refundFeePayment(input: {
+    paymentRef: string;
+    invoiceId: string;
+  }): Promise<{ refundRef: string }>;
 }
 
 export class BillingSignatureError extends Error {
@@ -119,6 +172,7 @@ export const AUDIENCES = [
   "AGENT",
   "LEAD_INVESTOR",
   "CO_INVESTOR",
+  "SOLICITOR",
 ] as const satisfies readonly SubscriptionAudience[];
 
 export function toAudience(value: unknown): SubscriptionAudience | null {

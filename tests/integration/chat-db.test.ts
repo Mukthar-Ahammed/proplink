@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { legacyRound } from "../helpers/agent-competition-fixtures";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { authoriseTestAgent } from "../helpers/project-fixtures";
+import { completeSiteVisit } from "../helpers/site-visit-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -19,6 +21,7 @@ vi.mock("@/services/email/mailer", () => ({
 import { KycStatus, Role } from "@/generated/prisma/enums";
 import {
   adminReadThread,
+  holdOpeningMessage,
   listMessages,
   reportThread,
   sendMessage,
@@ -101,7 +104,20 @@ async function setSubscriptionStatus(agent: Person, status: string) {
   );
 }
 
-/** Landlord with an approved listing and an Agent whose proposal opened a pending thread. */
+/** An Admin authorises a waiting chat (Brief v3.0 §9, ADR-096). */
+async function authorise(admin: Person, threadId: string) {
+  const result = await decideThreads(
+    { ...admin, role: Role.ADMIN },
+    [threadId],
+    "APPROVE",
+  );
+  expect(result).toEqual({ ok: true, decided: 1 });
+}
+
+/**
+ * Landlord with an approved listing and an Agent whose proposal asked for a
+ * thread; `status` is the thread's state before the Admin authorised it.
+ */
 async function landlordAgentThread() {
   const [admin, landlord, agent] = [
     await person("ADMIN"),
@@ -115,6 +131,8 @@ async function landlordAgentThread() {
      VALUES ($1, $2, $2, 'APPROVED', 'Chat terrace', 'Leeds', now(), now(), $3, now())`,
     [listingId, landlord.profileId, admin.profileId],
   );
+  await legacyRound(client, listingId);
+  await completeSiteVisit(client, listingId, agent.profileId);
   const proposal = await submitProposal(agent, listingId, {
     valuation: "180000",
     feeType: "PERCENT",
@@ -139,6 +157,12 @@ async function landlordAgentThread() {
   };
 }
 
+async function openLandlordAgentThread() {
+  const thread = await landlordAgentThread();
+  await authorise(thread.admin, thread.threadId);
+  return thread;
+}
+
 const msg = (body: string, key = randomUUID()) => ({
   body,
   clientMessageId: key,
@@ -146,19 +170,17 @@ const msg = (body: string, key = randomUUID()) => ({
 });
 
 describe.skipIf(!hasDb)("chat", () => {
-  it("opens only with Admin authorisation AND an active subscription, checked on every send", async () => {
+  it("opens only once an Admin authorises it; sending needs an active subscription, checked on every send", async () => {
     const { admin, landlord, agent, threadId, status } = await landlordAgentThread();
+    // Brief v3.0 §9 (ADR-096): the proposal asks for the chat; it waits for Admin.
     expect(status).toBe("PENDING");
-    expect(await sendMessage(landlord, threadId, msg("Hello"))).toMatchObject({
-      ok: false,
-      status: 403,
-    });
-
-    expect(await decideThreads(admin, [threadId], "APPROVE")).toEqual({
-      ok: true,
-      decided: 1,
-    });
-    // Authorised but the Agent has no subscription: read-only for both.
+    await subscribe(agent);
+    expect(await sendMessage(landlord, threadId, msg("Hi"))).toMatchObject({ ok: false });
+    const waiting = await threadAccess(landlord, threadId);
+    expect(waiting.ok && [waiting.state, waiting.canRead]).toEqual(["pending", false]);
+    await authorise(admin, threadId);
+    await setSubscriptionStatus(agent, "CANCELED");
+    // Open, but the Agent has no subscription: read-only for both.
     expect(await sendMessage(agent, threadId, msg("Hi"))).toMatchObject({
       ok: false,
       status: 402,
@@ -168,7 +190,7 @@ describe.skipIf(!hasDb)("chat", () => {
       status: 403,
     });
 
-    await subscribe(agent);
+    await setSubscriptionStatus(agent, "ACTIVE");
     const first = await sendMessage(landlord, threadId, msg("When can you visit?"));
     expect(first).toMatchObject({ ok: true, duplicate: false });
     expect(await sendMessage(agent, threadId, msg("Tuesday works."))).toMatchObject({
@@ -190,8 +212,83 @@ describe.skipIf(!hasDb)("chat", () => {
     });
   });
 
-  it("keeps outsiders out (IDOR) and refuses them on the Realtime channel", async () => {
+  it("holds one opening message while the chat waits, delivered on approval and dropped on refusal", async () => {
     const { admin, landlord, agent, threadId } = await landlordAgentThread();
+    await subscribe(agent);
+    // An outsider cannot leave one; the asker can leave exactly one.
+    const outsider = await person("LANDLORD");
+    expect(await holdOpeningMessage(outsider, threadId, "Hi")).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(await holdOpeningMessage(landlord, threadId, "   ")).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await holdOpeningMessage(landlord, threadId, "Can you visit on Tuesday?"),
+    ).toEqual({ ok: true });
+    expect(await holdOpeningMessage(landlord, threadId, "And Wednesday?")).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    // The other side sees nothing while it waits.
+    const before = await listMessages(agent, threadId);
+    expect(before.ok && before.messages).toEqual([]);
+    // Its author sees it, marked as their own.
+    const mine = await listMessages(landlord, threadId);
+    expect(mine.ok && mine.messages.map((m) => [m.body, m.senderId])).toEqual([
+      ["Can you visit on Tuesday?", landlord.profileId],
+    ]);
+
+    await authorise(admin, threadId);
+    const after = await listMessages(agent, threadId);
+    expect(after.ok && after.messages.map((m) => m.body)).toEqual([
+      "Can you visit on Tuesday?",
+    ]);
+    const { rows } = await client.query(
+      `SELECT "openingMessage", "openingFrom" FROM public.chat_threads WHERE id = $1`,
+      [threadId],
+    );
+    expect(rows[0]).toEqual({ openingMessage: null, openingFrom: null });
+    // Once open, there is nothing to hold, and the database agrees.
+    expect(await holdOpeningMessage(landlord, threadId, "Hi")).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    await expect(
+      client.query(
+        `UPDATE public.chat_threads SET "openingMessage" = 'x', "openingFrom" = $2 WHERE id = $1`,
+        [threadId, landlord.profileId],
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+
+    // Refused: the held message is discarded with the chat.
+    const second = await landlordAgentThread();
+    expect(await holdOpeningMessage(second.landlord, second.threadId, "Hello")).toEqual({
+      ok: true,
+    });
+    expect(
+      await decideThreads(
+        { ...second.admin, role: Role.ADMIN },
+        [second.threadId],
+        "REJECT",
+        "Not a genuine enquiry",
+      ),
+    ).toEqual({ ok: true, decided: 1 });
+    const { rows: refused } = await client.query(
+      `SELECT status::text, "openingMessage" FROM public.chat_threads WHERE id = $1`,
+      [second.threadId],
+    );
+    expect(refused[0]).toEqual({ status: "CLOSED", openingMessage: null });
+    const { rows: count } = await client.query(
+      `SELECT count(*)::int AS n FROM public.chat_thread_messages WHERE "threadId" = $1`,
+      [second.threadId],
+    );
+    expect(count[0].n).toBe(0);
+  });
+
+  it("keeps outsiders out (IDOR) and refuses them on the Realtime channel", async () => {
+    const { admin, landlord, agent, threadId } = await openLandlordAgentThread();
     const outsider = await person("AGENT");
     await subscribe(outsider);
     expect(await sendMessage(outsider, threadId, msg("Let me in"))).toMatchObject({
@@ -214,8 +311,6 @@ describe.skipIf(!hasDb)("chat", () => {
           uid,
         ])
       ).rows[0].ok;
-    expect(await can(`thread:${threadId}`, landlord.profileId)).toBe(false); // pending
-    await decideThreads(admin, [threadId], "APPROVE");
     expect(await can(`thread:${threadId}`, landlord.profileId)).toBe(true);
     expect(await can(`thread:${threadId}`, agent.profileId)).toBe(true);
     expect(await can(`thread:${threadId}`, outsider.profileId)).toBe(false);
@@ -228,8 +323,7 @@ describe.skipIf(!hasDb)("chat", () => {
   });
 
   it("is idempotent, keeps text as text and never edits or deletes", async () => {
-    const { admin, landlord, agent, threadId } = await landlordAgentThread();
-    await decideThreads(admin, [threadId], "APPROVE");
+    const { landlord, agent, threadId } = await openLandlordAgentThread();
     await subscribe(agent);
     const key = randomUUID();
     const xss = `<img src=x onerror=alert(1)>\u0000 <script>alert("x")</script>`;
@@ -270,7 +364,7 @@ describe.skipIf(!hasDb)("chat", () => {
   });
 
   it("refuses every disallowed pair, and wrong relationships, in the database", async () => {
-    const { landlord, agent, listingId } = await landlordAgentThread();
+    const { landlord, agent, listingId } = await openLandlordAgentThread();
     const [buyer, investor, stranger] = [
       await person("BUYER"),
       await person("INVESTOR"),
@@ -334,8 +428,7 @@ describe.skipIf(!hasDb)("chat", () => {
   });
 
   it("closes the Agent's chat when the proposal is declined; the Landlord keeps the history", async () => {
-    const { admin, landlord, agent, threadId, proposalId } = await landlordAgentThread();
-    await decideThreads(admin, [threadId], "APPROVE");
+    const { landlord, agent, threadId, proposalId } = await openLandlordAgentThread();
     await subscribe(agent);
     await sendMessage(landlord, threadId, msg("Thanks for the proposal."));
     expect(
@@ -352,8 +445,7 @@ describe.skipIf(!hasDb)("chat", () => {
   });
 
   it("accepts only the sender's own scanned files, and attachments follow thread access", async () => {
-    const { admin, landlord, agent, threadId } = await landlordAgentThread();
-    await decideThreads(admin, [threadId], "APPROVE");
+    const { landlord, agent, threadId } = await openLandlordAgentThread();
     await subscribe(agent);
     const file = async (owner: Person, status: string) => {
       const id = randomUUID();
@@ -406,7 +498,7 @@ describe.skipIf(!hasDb)("chat", () => {
   });
 
   it("lets participants report a chat and logs every Admin read", async () => {
-    const { admin, landlord, threadId } = await landlordAgentThread();
+    const { admin, landlord, threadId } = await openLandlordAgentThread();
     const outsider = await person("BUYER");
     expect(
       await reportThread(outsider, threadId, "This is not my chat at all."),
@@ -433,7 +525,7 @@ describe.skipIf(!hasDb)("chat", () => {
     expect(rows[0].n).toBe(1);
   });
 
-  it("opens Buyer ↔ Agent chats without authorisation; only the Agent needs a subscription", async () => {
+  it("opens Buyer ↔ Agent chats once authorised; only the Agent needs a subscription", async () => {
     const { rows } = await client.query(
       `SELECT pr.id, p.id AS agent FROM public."Property" pr
        JOIN public."AgentProfile" ap ON ap.id = pr."agentProfileId" AND ap.active
@@ -450,6 +542,10 @@ describe.skipIf(!hasDb)("chat", () => {
     expect(
       (await ensureRetailThread(buyer, propertyId)) as { threadId: string },
     ).toMatchObject({ threadId: thread.threadId });
+    expect(await sendMessage(buyer, thread.threadId, msg("Hello"))).toMatchObject({
+      ok: false,
+    });
+    await authorise(await person("ADMIN"), thread.threadId);
     expect(
       await sendMessage(buyer, thread.threadId, msg("Is it still available?")),
     ).toMatchObject({ ok: true });

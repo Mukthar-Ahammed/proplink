@@ -144,9 +144,12 @@ export function DetailTabs({
   label?: string;
 }) {
   return (
+    // `relative`: the sr-only "(needs your attention)" text is absolutely
+    // positioned; without a positioned ancestor it escapes the scroll box and
+    // widens the whole page on a phone (as in DataTable).
     <nav
       aria-label={label}
-      className="mt-8 flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="relative mt-8 flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab, index) => {
         const active = tab.key === current;
