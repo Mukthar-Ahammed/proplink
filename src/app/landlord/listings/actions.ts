@@ -8,18 +8,26 @@ import { redirect } from "next/navigation";
 
 import { LandlordListingFileKind, Role } from "@/generated/prisma/enums";
 import { requireRole } from "@/lib/authz";
-import { draftListingWithAi, type AssistantResult } from "@/services/ai/listingAssistant";
 import {
   attachFile,
   createDraft,
   deleteOwnDraft,
   detachOwnFile,
+  regenerateOwnListingText,
   submitOwnListing,
   updateOwnListing,
   withdrawOwnListing,
   type LandlordActor,
 } from "@/services/landlord/listings";
+import { shortlistAgent } from "@/services/landlord/agentCompetition";
 import { askQuestion, declineProposal } from "@/services/landlord/marketplace";
+import {
+  acceptVisit,
+  cancelVisitAsLandlord,
+  declineVisit,
+  disputeVisit,
+} from "@/services/landlord/siteVisits";
+import { lookupPostcodeForUser } from "@/services/maps/postcodeLookup";
 import {
   attachContract,
   chooseAgent,
@@ -61,6 +69,8 @@ function fieldsFrom(formData: FormData) {
     requiredWork: text(formData, "requiredWork"),
     landAreaSqm: area ? area : null,
     desiredOutcome: outcome || null,
+    conditionTags: formData.getAll("conditionTags").map(String),
+    conditionNote: text(formData, "conditionNote"),
   };
 }
 
@@ -70,9 +80,17 @@ export async function createListingAction(
 ): Promise<FormState> {
   const actor = await landlord();
   if (!actor) return { kind: "error", message: "Sign in as a Landlord" };
+  const area = text(formData, "landAreaSqm").trim();
   const result = await createDraft(actor, {
-    title: text(formData, "title"),
-    propertyKind: text(formData, "propertyKind") || null,
+    postcode: text(formData, "postcode"),
+    addressLine1: text(formData, "addressLine1"),
+    city: text(formData, "city"),
+    propertyKind: text(formData, "propertyKind"),
+    propertyType: text(formData, "propertyType"),
+    conditionTags: formData.getAll("conditionTags").map(String),
+    conditionNote: text(formData, "conditionNote"),
+    desiredOutcome: text(formData, "desiredOutcome"),
+    landAreaSqm: area ? area : null,
   });
   if (!result.ok) return { kind: "error", message: result.error };
   redirect(`/landlord/listings/${result.data.id}`);
@@ -87,6 +105,10 @@ export async function saveListingAction(
   const id = text(formData, "id");
   const result = await updateOwnListing(actor, id, fieldsFrom(formData));
   if (!result.ok) return { kind: "error", message: result.error };
+  if (text(formData, "intent") === "rewrite") {
+    const rewritten = await regenerateOwnListingText(actor, id);
+    if (!rewritten.ok) return { kind: "error", message: rewritten.error };
+  }
   revalidatePath(`/landlord/listings/${id}`);
   return { kind: "saved" };
 }
@@ -128,7 +150,9 @@ export async function submitListingAction(
   const actor = await landlord();
   if (!actor) return { kind: "error", message: "Sign in as a Landlord" };
   const id = text(formData, "id");
-  const result = await submitOwnListing(actor, id);
+  const result = await submitOwnListing(actor, id, {
+    detailsConfirmed: text(formData, "detailsConfirmed") === "yes",
+  });
   if (!result.ok) return { kind: "error", message: result.error };
   revalidatePath(`/landlord/listings/${id}`);
   revalidatePath("/landlord");
@@ -189,20 +213,45 @@ export async function declineProposalAction(
   return { kind: "saved" };
 }
 
+export type PostcodeLookupState =
+  | { status: "found"; postcode: string; town: string | null; region: string | null }
+  | { status: "error"; message: string };
+
 /**
- * AI listing assistant: returns a draft for the Landlord to review. Nothing
- * is saved; the Landlord puts the draft into the form and saves as usual.
+ * Postcode → area for the form (ADR-083). Signed-in Landlords only and rate
+ * limited; returns the area, never a street address. The server looks the
+ * postcode up again on save, so nothing here is trusted.
  */
-export async function draftWithAiAction(raw: unknown): Promise<AssistantResult> {
+export async function lookupPostcodeAction(raw: unknown): Promise<PostcodeLookupState> {
   const actor = await landlord();
-  if (!actor) {
-    return { ok: false, reason: "forbidden", error: "Sign in as a Landlord" };
+  if (!actor) return { status: "error", message: "Sign in as a Landlord" };
+  const result = await lookupPostcodeForUser(actor.profileId, raw);
+  switch (result.status) {
+    case "found":
+      return {
+        status: "found",
+        postcode: result.location.postcode,
+        town: result.location.adminDistrict,
+        region: result.location.region,
+      };
+    case "invalid":
+      return { status: "error", message: "Enter a valid UK postcode, e.g. LS1 1AA" };
+    case "not_found":
+      return {
+        status: "error",
+        message: "We couldn't find that postcode. Check it and try again.",
+      };
+    case "rate_limited":
+      return {
+        status: "error",
+        message: "Too many lookups. Wait a minute and try again.",
+      };
+    case "unavailable":
+      return {
+        status: "error",
+        message: "Postcode lookup is unavailable right now. Type the town yourself.",
+      };
   }
-  const input =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  return draftListingWithAi(actor, input);
 }
 
 // ── Exclusive mandate (Phase 2 Task 6) ──────────────────────────────────
@@ -262,4 +311,50 @@ export async function attachMandateContractAction(
   if (!actor) return { ok: false, error: "Sign in as a Landlord" };
   const result = await attachContract(actor, mandateId, fileId);
   return result.ok ? { ok: true } : { ok: false, error: result.error };
+}
+
+// ── Site visits (ADR-084) ───────────────────────────────────────────────
+
+/**
+ * Accept (one of the suggested times; shares the full address with that
+ * agent), decline, cancel, or dispute a visit marked as done.
+ */
+export async function siteVisitAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const actor = await landlord();
+  if (!actor) return { kind: "error", message: "Sign in as a Landlord" };
+  const visitId = text(formData, "visitId");
+  const intent = text(formData, "intent");
+  const result =
+    intent === "accept"
+      ? await acceptVisit(actor, visitId, {
+          slot: text(formData, "slot"),
+          accessNotes: text(formData, "accessNotes"),
+        })
+      : intent === "decline"
+        ? await declineVisit(actor, visitId, text(formData, "reason"))
+        : intent === "cancel"
+          ? await cancelVisitAsLandlord(actor, visitId, text(formData, "reason"))
+          : intent === "dispute"
+            ? await disputeVisit(actor, visitId, text(formData, "reason"))
+            : { ok: false as const, error: "Unknown action" };
+  if (!result.ok) return { kind: "error", message: result.error };
+  revalidatePath(`/landlord/listings/${text(formData, "listingId")}`);
+  return { kind: "saved" };
+}
+
+/** Shortlist an agent for a free valuation visit (Brief v3.0 §4 step 2; ADR-092). */
+export async function shortlistAgentAction(
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const actor = await landlord();
+  if (!actor) return { kind: "error", message: "Sign in as a Landlord" };
+  const result = await shortlistAgent(actor, text(formData, "proposalId"));
+  if (!result.ok) return { kind: "error", message: result.error };
+  revalidatePath(`/landlord/listings/${result.data.listingId}/proposals`);
+  revalidatePath(`/agent/marketplace/${result.data.listingId}`);
+  return { kind: "saved" };
 }

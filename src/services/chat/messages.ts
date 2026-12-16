@@ -7,10 +7,12 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import {
   ChatReportStatus,
+  ChatThreadStatus,
   Role,
   UploadStatus,
   CaseSubjectType,
 } from "@/generated/prisma/enums";
+import { detectContactDetails } from "@/lib/contactDetails";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/services/admin/audit";
 import { openOrJoinCase } from "@/services/admin/cases";
@@ -18,6 +20,7 @@ import { consumeRateLimits, type LimitSpec } from "@/services/auth/supabaseAuthS
 import { threadAccess, type Viewer } from "@/services/chat/threads";
 import { sendNewChatMessageEmail } from "@/services/email/mailer";
 import { deliverOnce } from "@/services/notifications/deliveries";
+import { pushToProfile } from "@/services/push/push";
 import { createGrantedDownloadLink } from "@/services/uploads/pipeline";
 
 /**
@@ -237,9 +240,84 @@ export async function sendMessage(
 
   // Only a "something changed" ping: clients refetch through `listMessages`,
   // which hides the other person's id (ADR-079).
+  await flagContactDetails(stored.id, threadId, sender.profileId, body);
   await broadcast(threadId, "message", { id: stored.id });
   await notifyRecipient(access.counterpartId, threadId);
   return { ok: true, message: await view(sender.profileId, stored), duplicate: false };
+}
+
+/**
+ * ADR-105 (Brief v3.0 §9, Proposed): a phone number or email address typed in
+ * chat is counted and logged for Admin. The message is never blocked or
+ * changed, and the log holds counts only. Best effort.
+ */
+async function flagContactDetails(
+  messageId: string,
+  threadId: string,
+  senderId: string,
+  body: string,
+) {
+  const found = detectContactDetails(body);
+  if (found.phones + found.emails === 0) return;
+  try {
+    await db.chatContactFlag.createMany({
+      data: [{ id: randomUUID(), threadId, messageId, senderId, ...found }],
+      skipDuplicates: true,
+    });
+    console.info(
+      JSON.stringify({ event: "chat.contact_details", threadId, messageId, ...found }),
+    );
+  } catch {
+    console.error(JSON.stringify({ event: "chat.contact_flag_failed" }));
+  }
+}
+
+/** Admin: who typed contact details in chat recently (counts, not text). */
+export async function listContactFlags(days = 30, take = 50) {
+  return db.chatContactFlag.findMany({
+    where: { createdAt: { gte: new Date(Date.now() - days * 86_400_000) } },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: {
+      id: true,
+      threadId: true,
+      phones: true,
+      emails: true,
+      createdAt: true,
+      sender: { select: { id: true, name: true, role: true } },
+    },
+  });
+}
+
+/**
+ * Brief v3.0 §9 (ADR-096): while a chat waits for PropLink, the person who
+ * asked for it may leave one opening message. The Admin sees it when
+ * deciding; it becomes the first message on approval and is discarded on
+ * refusal. The other person sees nothing until then.
+ */
+export async function holdOpeningMessage(
+  sender: Viewer,
+  threadId: string,
+  raw: unknown,
+): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  const body = cleanBody(raw);
+  if (body.length === 0) return bad("Write a message");
+  if (body.length > MAX_BODY) return bad(`Keep messages under ${MAX_BODY} characters`);
+  const access = await threadAccess(sender, threadId);
+  if (!access.ok) return bad("Chat not found", access.status);
+  if (access.state !== "pending")
+    return bad("This chat is not waiting for PropLink", 409);
+  if (!(await consumeRateLimits("chat_send", sendLimits(sender.profileId, threadId)))) {
+    return bad("Too many messages; wait a minute", 429);
+  }
+  const held = await db.chatThread.updateMany({
+    where: { id: threadId, status: ChatThreadStatus.PENDING, openingMessage: null },
+    data: { openingMessage: body, openingFrom: sender.profileId },
+  });
+  if (held.count === 0) {
+    return bad("Your first message is already waiting for PropLink", 409);
+  }
+  return { ok: true };
 }
 
 export async function listMessages(
@@ -249,8 +327,29 @@ export async function listMessages(
 ) {
   const access = await threadAccess(viewer, threadId);
   if (!access.ok) return bad("Chat not found", access.status);
-  if (!access.canRead)
-    return { ok: true as const, access, messages: [] as ChatMessageView[] };
+  if (!access.canRead) {
+    // ADR-096: while the chat waits for PropLink, its author sees the held
+    // opening message (the other person sees nothing until it opens).
+    const { thread } = access;
+    const held: ChatMessageView[] =
+      access.state === "pending" &&
+      thread.openingMessage &&
+      thread.openingFrom === viewer.profileId
+        ? [
+            {
+              id: `opening-${thread.id}`,
+              threadId: thread.id,
+              senderId: viewer.profileId,
+              body: thread.openingMessage,
+              clientMessageId: `opening-${thread.id}`,
+              createdAt: thread.updatedAt.toISOString(),
+              readAt: null,
+              attachments: [],
+            },
+          ]
+        : [];
+    return { ok: true as const, access, messages: held };
+  }
   const after =
     options.after && !Number.isNaN(Date.parse(options.after))
       ? new Date(options.after)
@@ -460,5 +559,13 @@ async function notifyRecipient(profileId: string, threadId: string) {
     eventKey: "chat.message",
     dedupeKey: `chat:${threadId}:${window}`,
     send: (to) => sendNewChatMessageEmail({ to, threadId }),
+  });
+  // ADR-107: a push to the browsers the recipient turned it on in. Never the
+  // message text or the sender's name.
+  await pushToProfile(profileId, {
+    title: "PropLink",
+    body: "You have a new message.",
+    path: `/messages/${threadId}`,
+    tag: `chat-${threadId}`,
   });
 }

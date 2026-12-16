@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 
 import {
   attachFileAction,
@@ -11,10 +11,18 @@ import {
   withdrawListingAction,
   type FormState,
 } from "../actions";
-import { BUTTON, CHOICE, INPUT, LABEL, SECONDARY } from "../ui";
-import { AiAssistantPanel } from "./AiAssistantPanel";
+import {
+  AddressFields,
+  ConditionFields,
+  KindAndTypeFields,
+  OutcomeField,
+} from "../QuickFields";
+import { BUTTON, INPUT, LABEL, SECONDARY } from "../ui";
 
 export type EditableFields = {
+  conditionTags: string[];
+  conditionNote: string;
+  textSource: string;
   id: string;
   title: string;
   addressLine1: string;
@@ -96,134 +104,110 @@ function Field({
   );
 }
 
-/** TRD LL-1 fields. Saving keeps everything as typed if validation fails. */
-export function ListingFieldsForm({
-  initial,
-  aiAssistant = false,
-}: {
-  initial: EditableFields;
-  /** Show the optional AI listing assistant (off when AI_PROVIDER=disabled). */
-  aiAssistant?: boolean;
-}) {
+const SOURCE_NOTE: Record<string, string> = {
+  AI: "Written for you by our AI assistant from your answers. Check it's accurate and change anything you like.",
+  TEMPLATE:
+    "Written for you from your answers. Check it's accurate and change anything you like.",
+};
+
+/**
+ * The Landlord's answers (ADR-083), then the listing text written from them.
+ * Saving keeps everything as typed if validation fails.
+ */
+export function ListingFieldsForm({ initial }: { initial: EditableFields }) {
   const [state, formAction, pending] = useActionState(saveListingAction, {
     kind: "idle",
   } as FormState);
-  const formRef = useRef<HTMLFormElement>(null);
+  const [confirmRewrite, setConfirmRewrite] = useState(false);
   return (
     <form
-      ref={formRef}
       action={formAction}
-      className="space-y-6 rounded-3xl border border-line bg-white p-6 shadow-sm sm:p-7"
+      onSubmit={() => setConfirmRewrite(false)}
+      className="space-y-7 rounded-3xl border border-line bg-white p-6 shadow-sm sm:p-7"
     >
       <input type="hidden" name="id" value={initial.id} />
-      <Field name="title" label="Title" defaultValue={initial.title} max={120} />
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="sm:col-span-3">
-          <Field
-            name="addressLine1"
-            label="Address"
-            defaultValue={initial.addressLine1}
-            max={200}
-            autoComplete="address-line1"
-          />
+      <AddressFields initial={initial} />
+      <KindAndTypeFields initial={initial} />
+      <ConditionFields initial={initial} />
+      <OutcomeField initial={initial.desiredOutcome} />
+
+      <section className="space-y-5 border-t border-line pt-6">
+        <div>
+          <h3 className="font-semibold text-primary">Your listing text</h3>
+          <p className="mt-1 text-sm text-muted">
+            {SOURCE_NOTE[initial.textSource] ?? "Agents read this before they visit."}{" "}
+            Please don&apos;t include the street or full postcode.
+          </p>
         </div>
+        <Field name="title" label="Title" defaultValue={initial.title} max={120} />
         <Field
-          name="city"
-          label="Town or city"
-          defaultValue={initial.city}
-          max={100}
-          autoComplete="address-level2"
+          name="description"
+          label="Description"
+          defaultValue={initial.description}
+          max={5000}
+          multiline
         />
         <Field
-          name="postcode"
-          label="Postcode"
-          defaultValue={initial.postcode}
-          max={10}
-          autoComplete="postal-code"
-        />
-      </div>
-      <fieldset className="space-y-2">
-        <legend className={`${LABEL} mb-2`}>Property or land</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {[
-            ["PROPERTY", "A property"],
-            ["LAND", "Development land"],
-          ].map(([value, label]) => (
-            <label key={value} className={CHOICE}>
-              <input
-                className="accent-accent"
-                type="radio"
-                name="propertyKind"
-                value={value}
-                defaultChecked={initial.propertyKind === value}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          name="propertyType"
-          label="Type (optional)"
-          hint="e.g. terraced house, flat, warehouse, paddock"
-          defaultValue={initial.propertyType}
-          max={60}
+          name="defects"
+          label="Known defects"
+          defaultValue={initial.defects}
+          max={3000}
+          multiline
         />
         <Field
-          name="landAreaSqm"
-          label="Land area in square metres"
-          hint="Required for development land"
-          defaultValue={initial.landAreaSqm}
-          max={9}
-          inputMode="numeric"
+          name="requiredWork"
+          label="Work required"
+          defaultValue={initial.requiredWork}
+          max={3000}
+          multiline
         />
-      </div>
-      {aiAssistant && <AiAssistantPanel formRef={formRef} />}
-      <Field
-        name="description"
-        label="Description"
-        defaultValue={initial.description}
-        max={5000}
-        multiline
-      />
-      <Field
-        name="defects"
-        label="Known defects"
-        hint="Damp, roof, structural issues, anything an agent should know"
-        defaultValue={initial.defects}
-        max={3000}
-        multiline
-      />
-      <Field
-        name="requiredWork"
-        label="Work required"
-        defaultValue={initial.requiredWork}
-        max={3000}
-        multiline
-      />
-      <fieldset className="space-y-2">
-        <legend className={`${LABEL} mb-2`}>What would you like to happen?</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {[
-            ["REFURBISHMENT", "Refurbishment"],
-            ["DEVELOPMENT_JV", "Development joint venture"],
-          ].map(([value, label]) => (
-            <label key={value} className={CHOICE}>
-              <input
-                className="accent-accent"
-                type="radio"
-                name="desiredOutcome"
-                value={value}
-                defaultChecked={initial.desiredOutcome === value}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+        {confirmRewrite ? (
+          <div
+            role="alertdialog"
+            aria-labelledby="confirm-rewrite"
+            className="space-y-3 rounded-2xl border border-warning/30 bg-warning/5 p-4"
+          >
+            <p id="confirm-rewrite" className="text-sm font-semibold text-primary">
+              Replace the title and text above with a fresh draft from your answers?
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="submit"
+                name="intent"
+                value="rewrite"
+                disabled={pending}
+                className={BUTTON}
+              >
+                Replace my text
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmRewrite(false)}
+                className={SECONDARY}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmRewrite(true)}
+            className={SECONDARY}
+          >
+            Rewrite the text for me
+          </button>
+        )}
+      </section>
+
       <div className="flex items-center gap-4">
-        <button type="submit" disabled={pending} className={BUTTON}>
+        <button
+          type="submit"
+          name="intent"
+          value="save"
+          disabled={pending}
+          className={BUTTON}
+        >
           {pending ? "Saving…" : "Save draft"}
         </button>
         <Feedback state={state} saved="Saved." />
@@ -378,8 +362,18 @@ export function SubmitListing({ id, label }: { id: string; label: string }) {
     kind: "idle",
   } as FormState);
   return (
-    <form action={formAction} className="space-y-2">
+    <form action={formAction} className="space-y-3">
       <input type="hidden" name="id" value={id} />
+      <label className="flex items-start gap-2.5 text-sm text-body">
+        <input
+          type="checkbox"
+          name="detailsConfirmed"
+          value="yes"
+          required
+          className="mt-0.5 accent-accent"
+        />
+        I&apos;ve checked the details and listing text, and they are accurate.
+      </label>
       <button type="submit" disabled={pending} className={BUTTON}>
         {pending ? "Submitting…" : label}
       </button>

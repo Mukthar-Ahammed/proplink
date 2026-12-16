@@ -5,9 +5,9 @@ import { Role } from "@/generated/prisma/enums";
 import { requestEmailVerification } from "@/services/users/emailVerification";
 
 // Legacy (pre-Supabase) registration, kept for its schema tests only. Mirrors
-// the live list in supabaseAuthService: Agent is invite-only; Admin, Solicitor
-// and Advertiser are Admin-created.
-export const SELF_SERVE_ROLES = [Role.LANDLORD, Role.INVESTOR, Role.BUYER] as const;
+// the live list in supabaseAuthService: Agent is invite-only; Admin and
+// Advertiser are Admin-created; Solicitors apply publicly (ADR-095).
+export const SELF_SERVE_ROLES = [Role.LANDLORD, Role.INVESTOR, Role.BUYER, Role.SOLICITOR] as const;
 
 export const registrationSchema = z.object({
   email: z.email("Enter a valid email address").transform((v) => v.toLowerCase()),

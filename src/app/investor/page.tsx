@@ -1,3 +1,5 @@
+import { AchievementsPanel } from "@/components/reputation/AchievementsPanel";
+import { ReturnsPanel } from "@/components/reputation/ReturnsPanel";
 import { SubscriptionBanner } from "@/components/billing/SubscriptionGate";
 import { AdSlot } from "@/components/ads/AdSlot";
 import Link from "next/link";
@@ -309,6 +311,12 @@ export default async function InvestorPage() {
             </ul>
           </Panel>
         </aside>
+      </div>
+
+      {/* ADR-104 (Brief §5): achievements, and expected versus actual returns. */}
+      <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
+        <AchievementsPanel profileId={user.authUserId} role="INVESTOR" />
+        <ReturnsPanel profileId={user.authUserId} />
       </div>
 
       {/* Phase 6 (ADR-060): one designated sponsored slot; nothing renders without a live ad. */}

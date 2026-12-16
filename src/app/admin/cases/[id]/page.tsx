@@ -268,6 +268,11 @@ export default async function AdminCasePage({
               <Panel title="Resolution">
                 {item.resolution ? (
                   <p className="text-sm text-body" data-testid="case-resolution">
+                    {item.outcome && (
+                      <span className="font-semibold" data-testid="case-outcome">
+                        Complaint {item.outcome === "UPHELD" ? "upheld" : "not upheld"}.{" "}
+                      </span>
+                    )}
                     {item.resolution}{" "}
                     <span className="text-muted">
                       ({item.resolver?.name ?? "Admin"},{" "}
@@ -284,6 +289,22 @@ export default async function AdminCasePage({
                       hidden={{ ...hidden, intent: "resolve" }}
                       label="Resolve"
                     >
+                      {item.subjectType === "USER" && (
+                        <fieldset className="space-y-1 text-sm text-body">
+                          <legend className="font-medium text-primary">
+                            Complaint outcome
+                          </legend>
+                          <label className="flex items-center gap-2">
+                            <input type="radio" name="outcome" value="UPHELD" required />
+                            Upheld: ranks the member lower and removes Top Rated for a
+                            while
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input type="radio" name="outcome" value="NOT_UPHELD" required />
+                            Not upheld
+                          </label>
+                        </fieldset>
+                      )}
                       <textarea
                         name="resolution"
                         required

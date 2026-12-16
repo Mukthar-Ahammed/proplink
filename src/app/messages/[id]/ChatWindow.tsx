@@ -7,6 +7,7 @@ import { PersonName } from "@/components/profiles/PersonName";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/cn";
+import { contactWarning, detectContactDetails } from "@/lib/contactDetails";
 import { createClient } from "@/lib/supabase/client";
 
 type Attachment = { fileId: string; name: string; url: string | null };
@@ -184,6 +185,8 @@ export function ChatWindow(props: {
   const [reportNote, setReportNote] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  // ADR-105: warn before a phone number or email address is sent.
+  const [contactNote, setContactNote] = useState<string | null>(null);
   const outboxRef = useRef<Outgoing[]>([]);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -238,7 +241,7 @@ export function ChatWindow(props: {
             : data.blocked === "closed"
               ? "This chat is closed. You can still read its history."
               : data.blocked === "pending"
-                ? "PropLink has not authorised this chat yet."
+                ? "Waiting for PropLink to open this chat. We'll email you when it opens."
                 : null,
       );
       // Drop delivered items from the outbox.
@@ -349,9 +352,17 @@ export function ChatWindow(props: {
     listRef.current?.lastElementChild?.scrollIntoView({ block: "end" });
   }, [messages.length, outbox.length]);
 
-  function send() {
+  function send(confirmed = false) {
     const body = draft.trim();
     if (!body && pending.length === 0) return;
+    if (!confirmed) {
+      const warning = contactWarning(detectContactDetails(body));
+      if (warning) {
+        setContactNote(warning);
+        return;
+      }
+    }
+    setContactNote(null);
     const item: Outgoing = {
       clientMessageId: newKey(),
       body,
@@ -710,6 +721,37 @@ export function ChatWindow(props: {
       {/* Composer */}
       {canSend && (
         <div className="border-t border-line px-3 py-3 sm:px-4">
+          {contactNote && (
+            <div
+              role="alert"
+              data-testid="contact-warning"
+              className="mb-2 space-y-2 rounded-lg border border-warning/40 bg-premium-soft px-3 py-2 text-sm text-body"
+            >
+              <p>{contactNote}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContactNote(null);
+                    draftRef.current?.focus();
+                  }}
+                  className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-primary"
+                >
+                  Edit message
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    send(true);
+                    if (draftRef.current) draftRef.current.style.height = "auto";
+                  }}
+                  className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-muted"
+                >
+                  Send anyway
+                </button>
+              </div>
+            </div>
+          )}
           {pending.length > 0 && (
             <p className="mb-2 flex flex-wrap gap-1.5 text-xs text-muted">
               {pending.map((file) => (
@@ -754,6 +796,7 @@ export function ChatWindow(props: {
               rows={1}
               onChange={(event) => {
                 setDraft(event.target.value);
+                if (contactNote) setContactNote(null);
                 const box = event.target;
                 box.style.height = "auto";
                 box.style.height = `${Math.min(box.scrollHeight, 160)}px`;

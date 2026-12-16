@@ -43,6 +43,31 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
         hint: "Private landlord listings to review before Agents see them",
       },
       {
+        label: "Site visits",
+        href: "/admin/site-visits",
+        hint: "Disputed agent visits and the visit rules",
+      },
+      {
+        label: "Lead competitions",
+        href: "/admin/lead-competitions",
+        hint: "Proof of funds, live Lead rounds, winner overrides and appeals",
+      },
+      {
+        label: "Co-Investor rounds",
+        href: "/admin/co-investor-rounds",
+        hint: "Sealed offers, the top-down fill and optional proof of funds",
+      },
+      {
+        label: "Solicitor applications",
+        href: "/admin/solicitor-applications",
+        hint: "New solicitors, their documents and fixed fee schedules",
+      },
+      {
+        label: "Valuation gaps",
+        href: "/admin/valuation-gaps",
+        hint: "Agent valuations far from the asking price; RICS valuation offers",
+      },
+      {
         label: "Listing moderation",
         href: "/admin/moderation",
         hint: "Agent listings pending approval",
@@ -68,7 +93,17 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
         href: "/admin/projects",
         hint: "Projects, expressions of interest and funding",
       },
-      { label: "Chats", href: "/admin/chats", hint: "Chat authorisations and access" },
+      {
+        label: "Solicitor panel",
+        href: "/admin/solicitors",
+        hint: "Approved law firms that project Solicitors come from",
+      },
+      {
+        label: "Solicitor competitions",
+        href: "/admin/solicitors/competitions",
+        hint: "Live Solicitor rounds, ranked bids and appointment",
+      },
+      { label: "Chats", href: "/admin/chats", hint: "Reported chats and access" },
     ],
   },
   {
@@ -134,6 +169,11 @@ export const NAVIGATION_GROUPS: NavGroup[] = [
         hint: "Provider status",
       },
       { label: "Security events", href: "/admin/system/security" },
+      {
+        label: "Platform settings",
+        href: "/admin/settings/platform",
+        hint: "Scoring weights, competition windows, valuation-gap threshold",
+      },
       { label: "Upload limits", href: "/admin/settings/uploads" },
       { label: "Track record", href: "/admin/settings/track-record" },
       { label: "Admin roles", href: "/admin/roles", hint: "Admin permissions" },

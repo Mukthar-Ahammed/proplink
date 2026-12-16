@@ -11,14 +11,22 @@ import {
 import { isFinancialPromotionsReviewed } from "@/env";
 import { db } from "@/lib/db";
 import { buildInvestorView, disclosureFor } from "@/services/landlord/disclosure";
+import { investorReportView } from "@/services/landlord/propertyReports";
 import { createGrantedDownloadLink } from "@/services/uploads/pipeline";
 import { VISIBLE_TO_INVESTORS, type Actor } from "@/services/projects/common";
 import { nominationFor } from "@/services/projects/lead";
 import {
+  isLeadStage,
+  leadCompetitionEligibility,
+  leadStageWhere,
+} from "@/services/projects/leadCompetition";
+import {
   fundingProgress,
+  leadHasCommitted,
   myPledge,
   projectionAllowed,
 } from "@/services/projects/pledges";
+import { leadMinimumPledge } from "@/services/projects/shares";
 
 /**
  * The Investor Portal's read side (Phase 4 Tasks 1 and 3, ADR-044). Investors
@@ -110,11 +118,16 @@ export const projectFiltersSchema = z.object({
 export type ProjectFilters = z.infer<typeof projectFiltersSchema>;
 
 /** Browse and search (no subscription needed to browse, Answers §D). */
-export async function listInvestorProjects(raw: unknown) {
+export async function listInvestorProjects(raw: unknown, viewerProfileId?: string) {
   const filters = projectFiltersSchema.safeParse(raw ?? {});
   const f = filters.success ? filters.data : ({} as ProjectFilters);
+  // ADR-097 (Brief §4 step 6): at the Lead stage only eligible Leads see a project.
+  const leadEligible = viewerProfileId
+    ? (await leadCompetitionEligibility(viewerProfileId)).ok
+    : false;
   return db.investorProject.findMany({
     where: {
+      ...(leadEligible ? {} : { NOT: leadStageWhere() }),
       status: f.status ? f.status : { in: [...VISIBLE_TO_INVESTORS] },
       ...(f.mode ? { mode: f.mode } : {}),
       ...(f.maxMinimum ? { minimumPledgeGBP: { lte: f.maxMinimum } } : {}),
@@ -170,6 +183,10 @@ export async function getInvestorProject(investor: Actor, projectId: string) {
     },
   });
   if (!project) return null;
+  // ADR-097 (Brief §4 step 6): at the Lead stage only eligible Leads see the
+  // project, and never the Landlord or the exact address.
+  const leadStage = await isLeadStage(project.id);
+  if (leadStage && !(await leadCompetitionEligibility(investor.profileId)).ok) return null;
   const me = await db.profile.findUnique({
     where: { id: investor.profileId },
     select: { kycStatus: true },
@@ -205,9 +222,15 @@ export async function getInvestorProject(investor: Actor, projectId: string) {
       }
     : null;
   const showExpected = isFinancialPromotionsReviewed();
-  const [progress, pledge] = await Promise.all([
+  const [progress, pledge, report, leadCommitted] = await Promise.all([
     fundingProgress(project.id, project.capitalRequiredGBP),
     myPledge(investor.profileId, project.id, project.capitalRequiredGBP),
+    // ADR-085: the mandated Agent's verified report leads the property page
+    // (never their valuation, OD-40; documents only after KYC, Q17).
+    investorReportView(investor.profileId, project.listingId, project.agentId, {
+      kycApproved,
+    }),
+    leadHasCommitted(project.id, project.leadInvestorId),
   ]);
 
   return {
@@ -228,12 +251,15 @@ export async function getInvestorProject(investor: Actor, projectId: string) {
     showExpected,
     property: {
       city: view.city,
-      location: [view.addressLine1, view.city, view.postcode ?? view.postcodeDistrict]
+      location: (leadStage
+        ? [view.city, view.postcodeDistrict]
+        : [view.addressLine1, view.city, view.postcode ?? view.postcodeDistrict]
+      )
         .filter(Boolean)
         .join(", "),
       /** Outward code (e.g. "BA16"): keys the local sold-price comparables. */
       postcodeDistrict: view.postcodeDistrict,
-      landlordName: view.landlordName,
+      landlordName: leadStage ? null : view.landlordName,
       propertyKind: view.propertyKind,
       propertyType: view.propertyType,
       landAreaSqm: view.landAreaSqm,
@@ -241,6 +267,7 @@ export async function getInvestorProject(investor: Actor, projectId: string) {
       defects: view.defects,
       requiredWork: view.requiredWork,
     },
+    report,
     photos: photos.filter((url): url is string => Boolean(url)),
     documents: documents.filter((url): url is string => Boolean(url)),
     hiddenDocumentCount: kycApproved ? 0 : view.documentFileIds.length,
@@ -248,6 +275,13 @@ export async function getInvestorProject(investor: Actor, projectId: string) {
     interested: interest !== null && interest.withdrawnAt === null,
     nomination: await nominationFor(investor.profileId, project.id),
     lead,
+    /** ADR-088: co-investors pledge only after the Lead has. */
+    leadCommitted,
+    /** The Lead's minimum pledge (10% of the capital, ADR-088). */
+    leadMinimumGBP: leadMinimumPledge(
+      project.capitalRequiredGBP,
+      project.minimumPledgeGBP,
+    ),
     progress,
     pledge,
     /** OD-16: deterministic projection, KYC-approved and promotions reviewed only. */

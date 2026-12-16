@@ -10,6 +10,8 @@ import { formatPenceGBP } from "@/components/listings/wizardTypes";
 import { Card, CardBody, CardTitle } from "@/components/ui/card";
 import { ReviewList } from "@/components/reviews/ReviewList";
 import { VerifiedBadge } from "@/components/profiles/VerifiedBadge";
+import { BadgeList } from "@/components/reputation/BadgeList";
+import { badgesFor, isFeatured } from "@/services/reputation/standing";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -38,6 +40,10 @@ export default async function AgentProfilePage({ params }: PageProps) {
   const owner = (await agentRatingsByAgentProfile([id])).get(id);
   const ownerProfileId = owner?.profileId ?? null;
   const reviews = ownerProfileId ? await publishedReviewsAbout(ownerProfileId) : [];
+  // ADR-104: badges from system data; "Featured" is a subscriber perk.
+  const [badges, featured] = ownerProfileId
+    ? await Promise.all([badgesFor([ownerProfileId]), isFeatured(ownerProfileId)])
+    : [new Map(), false];
 
   return (
     // `<main>` for the same reason as `/marketplace/[id]`: the other publicly
@@ -62,6 +68,14 @@ export default async function AgentProfilePage({ params }: PageProps) {
           <p className="mt-1 text-xs font-medium text-muted">
             Compliance code: {profile.complianceCode}
           </p>
+          {featured && (
+            <p className="mt-1 text-xs font-semibold text-accent" data-testid="featured">
+              Featured agent
+            </p>
+          )}
+          <div className="mt-2">
+            <BadgeList badges={(ownerProfileId && badges.get(ownerProfileId)) || []} />
+          </div>
         </div>
       </div>
 

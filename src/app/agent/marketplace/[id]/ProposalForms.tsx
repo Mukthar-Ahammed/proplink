@@ -40,6 +40,7 @@ export type ProposalDefaults = {
   feePercent: string;
   feeAmount: string;
   contractMonths: string;
+  timelineWeeks: string;
   terms: string;
   pitch: string;
 };
@@ -49,10 +50,13 @@ export function ProposalForm({
   listingId,
   defaults,
   editing,
+  competitive,
 }: {
   listingId: string;
   defaults: ProposalDefaults;
   editing: boolean;
+  /** ADR-092: in a competition round the timeline is required and scored. */
+  competitive: boolean;
 }) {
   const [state, action, pending] = useActionState(submitProposalAction, IDLE);
   const [feeType, setFeeType] = useState(defaults.feeType);
@@ -121,6 +125,20 @@ export function ProposalForm({
             className={INPUT}
           />
         </label>
+        <label className={FIELD}>
+          <span className="block">
+            Timeline to sale (weeks){competitive ? "" : ", optional"}
+          </span>
+          <input
+            name="timelineWeeks"
+            required={competitive}
+            type="number"
+            min={1}
+            max={260}
+            defaultValue={defaults.timelineWeeks}
+            className={INPUT}
+          />
+        </label>
       </div>
       <label className={FIELD}>
         <span className="block">Proposed terms</span>
@@ -156,7 +174,7 @@ export function ProposalForm({
       </div>
       <p className="text-xs leading-relaxed text-muted">
         The landlord sees your name, agency, verified company and this proposal. Further
-        discussion moves to chat once PropLink authorises it.
+        discussion moves to chat, which opens when you send the proposal.
       </p>
     </form>
   );

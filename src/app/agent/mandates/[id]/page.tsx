@@ -191,6 +191,17 @@ export default async function AgentMandatePage({
 
       {tab === "property" && fullListing && (
         <TabBody>
+          <Panel
+            title="Your property report"
+            description="Investors see your latest submitted report when you publish (never your valuation). Update it as the project goes on."
+          >
+            <Link
+              href={`/agent/reports/${mandate.listingId}`}
+              className="inline-flex items-center rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white hover:bg-accent-strong"
+            >
+              Open your property report
+            </Link>
+          </Panel>
           <Panel title="Property and landlord">
             <FactList
               items={[

@@ -29,6 +29,34 @@ export default function TermsPage() {
             illustrative and are not an offer or financial promotion.
           </p>
         </section>
+        {/* Brief v3.0 §13-14 (V3-7 task 5, OD-65): plain-English summaries of
+            what the app does today. The binding wording comes from the lawyer. */}
+        <section>
+          <h2 className="font-semibold text-secondary">Keeping deals on PropLink</h2>
+          <p>
+            Deals that start on PropLink are completed through PropLink. Messages are
+            checked automatically for phone numbers, email addresses and links, and an
+            Admin may review a chat where they appear. The full stay-on-platform clause is
+            being written by our lawyers and is not yet in force.
+          </p>
+        </section>
+        <section>
+          <h2 className="font-semibold text-secondary">Platform fee</h2>
+          <p>
+            PropLink plans to charge 1% of a project&apos;s net profit, deducted by the
+            project Solicitor at settlement and shown in the project agreement before
+            anyone signs. This fee is switched off until our lawyers confirm it; no fee is
+            taken while it is off. Landlords and Buyers never pay PropLink.
+          </p>
+        </section>
+        <section>
+          <h2 className="font-semibold text-secondary">Automatic ranking</h2>
+          <p>
+            Proposals, bids and offers are ranked automatically by published rules. You
+            can see your own score and ask for a person to review any result from
+            &ldquo;Your results&rdquo; in your account.
+          </p>
+        </section>
         <section>
           <h2 className="font-semibold text-secondary">Valuations</h2>
           <p>

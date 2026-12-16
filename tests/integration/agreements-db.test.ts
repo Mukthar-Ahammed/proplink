@@ -10,6 +10,8 @@ import {
   type Person,
   retirePeople,
 } from "../helpers/project-fixtures";
+import { coInvestorsJoin } from "../helpers/co-investor-fixtures";
+import { leadByCompetition } from "../helpers/lead-competition-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -37,13 +39,8 @@ import {
   signingLink,
   voidAgreement,
 } from "@/services/projects/agreements";
-import {
-  decideNomination,
-  nominateLead,
-  respondToNomination,
-} from "@/services/projects/lead";
 import { cancelPledge, createPledge } from "@/services/projects/pledges";
-import { expressInterest, publishProject } from "@/services/projects/projects";
+import { publishProject } from "@/services/projects/projects";
 import { MemoryObjectStore } from "@/services/uploads/objectStore";
 import {
   readGrantedFileBytes,
@@ -89,21 +86,23 @@ async function fundedProject(mode: "REFURBISHMENT" | "DEVELOPMENT_JV" = "REFURBI
   });
   if (!published.ok) throw new Error(published.error);
   const projectId = published.data.projectId;
-  const lead = await person(client, "INVESTOR");
-  await expressInterest(as(lead, Role.INVESTOR), projectId);
-  const n = await nominateLead(as(chain.agent, Role.AGENT), projectId, lead.profileId);
-  if (!n.ok) throw new Error(n.error);
-  await respondToNomination(as(lead, Role.INVESTOR), n.data.nominationId, true);
-  await decideNomination(as(chain.admin, Role.ADMIN), n.data.nominationId, true);
-  const co = await person(client, "INVESTOR");
+  // ADR-097: the Lead wins the sealed-proposal competition.
+  const lead = await leadByCompetition(client, projectId, chain.admin);
   const p1 = await createPledge(
     as(lead, Role.INVESTOR),
     projectId,
     "60000",
     randomUUID(),
   );
-  const p2 = await createPledge(as(co, Role.INVESTOR), projectId, "40000", randomUUID());
-  if (!p1.ok || !p2.ok) throw new Error("pledges failed");
+  if (!p1.ok) throw new Error("lead pledge failed");
+  // ADR-103: the Co-Investor joins by an accepted offer.
+  const [co] = await coInvestorsJoin(client, projectId, [
+    { amount: "40000", sharePercent: "30" },
+  ]);
+  const { rows: coPledge } = await client.query(
+    `SELECT id FROM public.project_pledges WHERE "projectId" = $1 AND "investorId" = $2`,
+    [projectId, co.profileId],
+  );
   const solicitor = await activeSolicitor(client, projectId, chain.admin);
   const draft = await uploadFile(solicitor, {
     bytes: renderPdf([{ text: "Project agreement draft" }], { title: "Draft" }),
@@ -119,7 +118,7 @@ async function fundedProject(mode: "REFURBISHMENT" | "DEVELOPMENT_JV" = "REFURBI
     co,
     solicitor,
     draftFileId: draft.fileId,
-    pledgeIds: [p1.data.pledgeId, p2.data.pledgeId],
+    pledgeIds: [p1.data.pledgeId, coPledge[0].id as string],
   };
 }
 

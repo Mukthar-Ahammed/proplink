@@ -5,18 +5,19 @@ import { MessagesShell } from "@/components/chat/MessagesShell";
 import { ThreadList } from "@/components/chat/ThreadList";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { callsForThread } from "@/services/calls/calls";
 import { listMessages } from "@/services/chat/messages";
 import { contextTitles, counterpartLabel, listThreadsFor } from "@/services/chat/threads";
 import { photoUrlsFor } from "@/services/profiles/userProfiles";
 
+import { CallsPanel } from "./CallsPanel";
 import { ChatWindow } from "./ChatWindow";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Conversation — PropLink UK", robots: { index: false } };
 
 const NOTICE: Record<string, string> = {
-  pending:
-    "PropLink is reviewing this chat. You can send messages once it is authorised (usually within a working day).",
+  pending: "Waiting for PropLink to open this chat. We'll email you when it opens.",
   closed: "This chat is closed. You can still read its history.",
   your_subscription:
     "Your subscription is not active, so this chat is read-only until you renew (Billing).",
@@ -49,6 +50,8 @@ export default async function ConversationPage({
   );
 
   const threads = await listThreadsFor(viewer);
+  // ADR-105: calls are booked inside the chat (Brief v3.0 §9).
+  const calls = await callsForThread(viewer, thread.id);
   // Lead/co-investor chats are anonymised, so the counterpart never gets a photo.
   const anonymised = thread.pairType === "LEAD_CO_INVESTOR";
   const photos = await photoUrlsFor(viewer, [
@@ -78,6 +81,7 @@ export default async function ConversationPage({
             <SubscriptionGate autoOpen />
           </div>
         )}
+        {calls && <CallsPanel threadId={thread.id} data={calls} />}
         <div className="h-[calc(100dvh-10rem)] min-h-[28rem] lg:h-auto lg:min-h-0 lg:flex-1">
           <ChatWindow
             threadId={thread.id}

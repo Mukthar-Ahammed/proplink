@@ -1,3 +1,4 @@
+import { AchievementsPanel } from "@/components/reputation/AchievementsPanel";
 import { AdSlot } from "@/components/ads/AdSlot";
 import Link from "next/link";
 
@@ -327,6 +328,9 @@ export default async function LandlordHomePage() {
       </div>
 
       {/* Phase 6 (ADR-060): one designated sponsored slot; nothing renders without a live ad. */}
+      {/* ADR-104 (Brief §5): achievements from system data. */}
+      <AchievementsPanel profileId={user.authUserId} role="LANDLORD" />
+
       <AdSlot slot="LANDLORD_DASHBOARD" />
     </div>
   );

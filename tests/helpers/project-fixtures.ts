@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { legacyRound } from "./agent-competition-fixtures";
 
 import type { Client } from "pg";
 
@@ -141,7 +142,7 @@ export async function person(
 export async function subscribe(
   client: Client,
   profileId: string,
-  audience: "AGENT" | "LEAD_INVESTOR" | "CO_INVESTOR",
+  audience: "AGENT" | "LEAD_INVESTOR" | "CO_INVESTOR" | "SOLICITOR",
   status = "ACTIVE",
 ) {
   await client.query(
@@ -174,6 +175,7 @@ export async function approvedListing(
        'Town-' || left($1::uuid::text, 8), 'LS6 2AB', 'A terrace needing work.', now(), now(), $3, now())`,
     [listingId, owner.profileId, admin.profileId],
   );
+  await legacyRound(client, listingId);
   const file = async (kind: string, name: string, type: string) => {
     const fileId = randomUUID();
     await client.query(
@@ -247,14 +249,122 @@ export const TERMS = {
   expectedMonths: "9",
 };
 
-/** A whole chain: Admin, Landlord, Agent, approved listing and ACTIVE mandate. */
-export async function mandateChain(client: Client) {
+/** A future vision that passes the publishing checks (ADR-093). */
+export const FUTURE_VISION = {
+  budget: [
+    { label: "Strip-out and kitchen", lowGBP: "1200000", highGBP: "1500000" },
+    { label: "Roof and rewire", lowGBP: "1300000", highGBP: "1500000" },
+  ],
+  targetFinishOn: "2027-09-30",
+  forecastSaleGBP: "25000000",
+  comparables: [
+    {
+      description: "Refurbished three-bed terrace nearby",
+      priceGBP: "24500000",
+      soldOn: "2026-06-01",
+      source: "Land Registry",
+    },
+  ],
+};
+
+/**
+ * The mandated Agent's submitted report (version 1) proposing `priceGBP`
+ * with a complete future vision, and the Landlord's agreement to that price
+ * (ADR-093): what publishing to investors needs. Written in SQL; the report
+ * and agreement flows are tested in their own suites.
+ */
+export async function agreedPrice(
+  client: Client,
+  chain: { listingId: string; mandateId: string; agent: Person; landlord: Person },
+  priceGBP = "15000000",
+) {
+  const reportId = randomUUID();
+  await client.query(
+    `INSERT INTO public.agent_property_reports (id, "listingId", "agentId", title, "valueNowGBP",
+       "proposedPriceGBP", "forecastSaleGBP", version, "submittedAt", "updatedAt")
+     VALUES ($1, $2, $3, 'Agent report', 16000000, $4, 25000000, 1, now(), now())`,
+    [reportId, chain.listingId, chain.agent.profileId, priceGBP],
+  );
+  const snapshot = {
+    title: "Agent report",
+    description: "Three-bed terrace inspected on a site visit.",
+    descriptionSource: "AGENT",
+    facts: {},
+    conditions: [],
+    works: { lowGBP: "2500000", highGBP: "3000000", notes: null },
+    valuation: { nowGBP: "16000000", afterWorksGBP: "25000000" },
+    price: { proposedGBP: priceGBP },
+    valuationComparables: [
+      {
+        description: "Similar terrace, same street",
+        priceGBP: "15800000",
+        soldOn: null,
+        source: null,
+      },
+    ],
+    futureVision: FUTURE_VISION,
+    files: [],
+    visitedAt: null,
+  };
+  await client.query(
+    `INSERT INTO public.agent_property_report_versions ("reportId", version, snapshot)
+     VALUES ($1, 1, $2)`,
+    [reportId, JSON.stringify(snapshot)],
+  );
+  await client.query(
+    `INSERT INTO public.listing_price_agreements (id, "listingId", "mandateId", "reportId",
+       "reportVersion", "priceGBP", "agreedBy")
+     VALUES ($1, $2, $3, $4, 1, $5, $6)`,
+    [
+      randomUUID(),
+      chain.listingId,
+      chain.mandateId,
+      reportId,
+      priceGBP,
+      chain.landlord.profileId,
+    ],
+  );
+  return { reportId };
+}
+
+/**
+ * A whole chain: Admin, Landlord, Agent, approved listing and ACTIVE mandate,
+ * with the price agreed on a submitted report, so it can be published.
+ */
+export async function mandateChain(client: Client, options: { priced?: boolean } = {}) {
   const admin = await person(client, "ADMIN");
   const landlord = await person(client, "LANDLORD");
   const agent = await person(client, "AGENT");
   const listing = await approvedListing(client, landlord, admin);
   const mandateId = await activeMandate(client, listing.listingId, agent);
-  return { admin, landlord, agent, mandateId, ...listing };
+  const chain = { admin, landlord, agent, mandateId, ...listing };
+  if (options.priced !== false) await agreedPrice(client, chain);
+  return chain;
+}
+
+/**
+ * An APPROVED panel firm (ADR-086), created in SQL with a random SRA number:
+ * added unchecked, then approved with a recorded check.
+ */
+export async function approvedFirm(
+  client: Client,
+  admin: Person,
+  name = "Lawful & Co LLP",
+): Promise<string> {
+  const id = randomUUID();
+  const sra = String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8);
+  await client.query(
+    `INSERT INTO public.solicitor_firms (id, name, "sraNumber", "createdBy", "updatedAt")
+     VALUES ($1, $2, $3, $4, now())`,
+    [id, name, sra, admin.profileId],
+  );
+  await client.query(
+    `UPDATE public.solicitor_firms SET status = 'APPROVED', "checkedAt" = now(),
+       "checkedBy" = $2, "checkNote" = 'Test fixture: SRA register checked', "updatedAt" = now()
+     WHERE id = $1`,
+    [id, admin.profileId],
+  );
+  return id;
 }
 
 /** An ACTIVE Solicitor on a project, created in SQL (the invitation flow is tested elsewhere). */
@@ -264,20 +374,23 @@ export async function activeSolicitor(
   admin: Person,
 ): Promise<Person> {
   const solicitor = await person(client, "SOLICITOR", { kyc: false });
+  const firmId = await approvedFirm(client, admin);
   const id = randomUUID();
   await client.query(
-    `INSERT INTO public.project_solicitors (id, "projectId", email, name, firm, "tokenHash", "expiresAt", "invitedBy", "updatedAt")
-     VALUES ($1, $2, $3, 'Sam Solicitor', 'Lawful & Co LLP', $4, now() + interval '7 days', $5, now())`,
+    `INSERT INTO public.project_solicitors (id, "projectId", email, name, firm, "firmId", "tokenHash", "expiresAt", "invitedBy", "appointedDirectlyReason", "updatedAt")
+     VALUES ($1, $2, $3, 'Sam Solicitor', 'Lawful & Co LLP', $6, $4, now() + interval '7 days', $5, 'Test fixture: appointed directly', now())`,
     [
       id,
       projectId,
       `p4-${solicitor.profileId}@proplink.test`,
       id.replace(/-/g, "").padEnd(64, "0"),
       admin.profileId,
+      firmId,
     ],
   );
   await client.query(
-    `UPDATE public.project_solicitors SET status = 'ACTIVE', "profileId" = $2, "acceptedAt" = now(), "updatedAt" = now()
+    `UPDATE public.project_solicitors SET status = 'ACTIVE', "profileId" = $2, "acceptedAt" = now(),
+       "conflictConfirmedAt" = now(), "updatedAt" = now()
      WHERE id = $1`,
     [id, solicitor.profileId],
   );

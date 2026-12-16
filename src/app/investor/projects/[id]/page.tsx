@@ -13,7 +13,16 @@ import {
   pickTab,
   type DetailTab,
 } from "@/components/portal/Detail";
+import { PropertyReportView } from "@/components/listings/PropertyReportView";
 import { ActionButton } from "@/components/projects/ActionButton";
+import { LeadCompetitionPanel } from "@/components/projects/LeadCompetitionPanel";
+import { SolicitorChoicePanel } from "@/components/projects/SolicitorChoicePanel";
+import { SolicitorRoundPanel } from "@/components/projects/SolicitorRoundPanel";
+import { MessageSolicitorButton } from "@/components/projects/MessageSolicitorButton";
+import { canMessageSolicitor } from "@/services/chat/threads";
+import { solicitorRoundForParty } from "@/services/projects/solicitorCompetition";
+import { SolicitorFeesPanel } from "@/components/projects/SolicitorFeesPanel";
+import { solicitorChoiceView } from "@/services/projects/solicitorSelection";
 import { signAgreementAction } from "@/components/projects/agreementActions";
 import { AgreementList } from "@/components/projects/AgreementList";
 import { day } from "@/components/projects/format";
@@ -42,9 +51,16 @@ import {
   PROJECT_RESPONSIBILITY_NOTICE,
   statusLabel,
 } from "@/services/projects/common";
+import { leadRoundForInvestor } from "@/services/projects/leadCompetition";
 import { getInvestorProject } from "@/services/projects/portal";
+import { LEAD_MINIMUM_SHARE_PERCENT } from "@/services/projects/shares";
 import { ledgerView } from "@/services/projects/settlement";
 import { worksView } from "@/services/projects/works";
+import { MyClientAccount } from "@/components/projects/MyClientAccount";
+import { CoInvestorRoundPanel } from "@/components/projects/CoInvestorRoundPanel";
+import { coInvestorRoundForInvestor } from "@/services/projects/coInvestorCompetition";
+import { myClientAccount } from "@/services/projects/clientAccount";
+import { solicitorFeesView } from "@/services/solicitorFees/fees";
 
 import {
   cancelPledgeAction,
@@ -71,7 +87,7 @@ export default async function InvestorProjectPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string | string[] }>;
+  searchParams: Promise<{ tab?: string | string[]; fee?: string | string[] }>;
 }) {
   const session = await requirePageRole(Role.INVESTOR);
   const [{ id }, query] = await Promise.all([params, searchParams]);
@@ -82,21 +98,46 @@ export default async function InvestorProjectPage({
   };
   const project = await getInvestorProject(investor, id);
   if (!project) notFound();
-  const [member, favourites, coInvestors, agreementList, works, ledger, comparables] =
-    await Promise.all([
-      isProjectMember(project.id, investor.profileId),
-      favouriteIds(investor.profileId),
-      coInvestorsForLead(investor, project.id),
-      listAgreements(investor, project.id),
-      worksView(investor, project.id),
-      ledgerView(investor, project.id),
-      // Sold prices in the property's postcode district (sample rows until H5.4).
-      project.property.postcodeDistrict
-        ? getComparables(project.property.postcodeDistrict)
-        : Promise.resolve(null),
-    ]);
+  const [
+    member,
+    favourites,
+    coInvestors,
+    agreementList,
+    works,
+    ledger,
+    comparables,
+    solicitorView,
+    fees,
+    leadRound,
+    solicitorRound,
+    solicitorChat,
+  ] = await Promise.all([
+    isProjectMember(project.id, investor.profileId),
+    favouriteIds(investor.profileId),
+    coInvestorsForLead(investor, project.id),
+    listAgreements(investor, project.id),
+    worksView(investor, project.id),
+    ledgerView(investor, project.id),
+    // Sold prices in the property's postcode district (sample rows until H5.4).
+    project.property.postcodeDistrict
+      ? getComparables(project.property.postcodeDistrict)
+      : Promise.resolve(null),
+    solicitorChoiceView(investor, id),
+    // ADR-087: only the Lead Investor (who pays) gets a view; null for others.
+    solicitorFeesView(investor, id),
+    // ADR-097: the Lead round, for projects under the competition rule.
+    leadRoundForInvestor(investor, id),
+    // ADR-099: the Solicitor round, for the Lead Investor of a competition project.
+    solicitorRoundForParty(investor, id),
+    // ADR-100: a one-to-one chat with the project's Solicitor once appointed.
+    canMessageSolicitor(investor, id),
+  ]);
   const agreements = agreementList ?? [];
   const favourite = favourites.has(project.id);
+  // ADR-102: their source-of-funds check and payments made to them.
+  const myAccount = await myClientAccount(investor, project.id);
+  // ADR-103: under a competition Lead, Co-Investors join by sealed offer.
+  const coRound = await coInvestorRoundForInvestor(investor, project.id);
   const path = `/investor/projects/${project.id}`;
   const raising =
     project.status === InvestorProjectStatus.PUBLISHED ||
@@ -113,7 +154,17 @@ export default async function InvestorProjectPage({
       : "Refurbishment / build";
 
   const tabs: DetailTab[] = [
-    { key: "overview", label: "Overview", attention: nominated },
+    {
+      key: "overview",
+      label: "Overview",
+      attention:
+        nominated ||
+        Boolean(
+          fees &&
+          (fees.invoices.some((invoice) => invoice.status === "ISSUED") ||
+            fees.payments.some((payment) => payment.status === "DUE")),
+        ),
+    },
     { key: "invest", label: project.pledge ? "My pledge" : "Invest" },
     { key: "property", label: "Property & documents" },
   ];
@@ -214,6 +265,9 @@ export default async function InvestorProjectPage({
           <DetailColumns
             main={
               <>
+                {leadRound && (
+                  <LeadCompetitionPanel round={leadRound} projectId={project.id} />
+                )}
                 <Panel title="Where this project is">
                   <Lifecycle status={project.status} />
                 </Panel>
@@ -323,8 +377,9 @@ export default async function InvestorProjectPage({
                     </p>
                   ) : (
                     <p className="text-sm text-muted">
-                      Not confirmed yet. Co-investor pledges open once PropLink confirms
-                      the Lead.
+                      {leadRound
+                        ? "Not chosen yet. Lead Investors send sealed proposals; the best-ranked one with checked funds is offered the lead."
+                        : "Not confirmed yet. Once PropLink confirms the Lead, they pledge their share first (at least 10%); co-investors then pledge the rest."}
                     </p>
                   )}
                 </Panel>
@@ -334,7 +389,9 @@ export default async function InvestorProjectPage({
                     description={
                       project.interested
                         ? "The agent can see you are interested."
-                        : "Tell the agent you are interested. The Lead is nominated from this list."
+                        : leadRound
+                          ? "Tell the agent you are interested."
+                          : "Tell the agent you are interested. The Lead is nominated from this list."
                     }
                   >
                     {project.interested ? (
@@ -353,6 +410,31 @@ export default async function InvestorProjectPage({
                     )}
                   </Panel>
                 )}
+                {solicitorRound && (
+                  <SolicitorRoundPanel round={solicitorRound} projectId={project.id} />
+                )}
+                {solicitorChat && <MessageSolicitorButton projectId={project.id} />}
+                {solicitorView && (
+                  <SolicitorChoicePanel
+                    view={solicitorView}
+                    projectId={project.id}
+                    path={path}
+                  />
+                )}
+                {fees && (
+                  <>
+                    {query.fee === "paid" && (
+                      <p
+                        role="status"
+                        className="rounded-lg bg-success/15 px-3 py-2 text-sm text-success"
+                      >
+                        Payment received. The invoice shows as paid once the payment
+                        provider confirms it, usually within a minute.
+                      </p>
+                    )}
+                    <SolicitorFeesPanel view={fees} projectId={project.id} path={path} />
+                  </>
+                )}
               </>
             }
           />
@@ -361,6 +443,13 @@ export default async function InvestorProjectPage({
 
       {tab === "invest" && (
         <TabBody>
+          {coRound && (coRound.isLead || project.pledge) && (
+            <CoInvestorRoundPanel
+              view={coRound}
+              projectId={project.id}
+              kycApproved={project.kycApproved}
+            />
+          )}
           <DetailColumns
             main={
               project.pledge ? (
@@ -385,16 +474,45 @@ export default async function InvestorProjectPage({
                     </div>
                   )}
                 </Panel>
+              ) : coRound && !coRound.isLead ? (
+                <CoInvestorRoundPanel
+                  view={coRound}
+                  projectId={project.id}
+                  kycApproved={project.kycApproved}
+                />
               ) : open ? (
-                project.kycApproved ? (
+                !project.lead?.isMe && !project.leadCommitted ? (
+                  // ADR-088: co-investors pledge once the Lead has anchored the round.
                   <Panel
-                    title="Make a pledge"
-                    description="A pledge is an expression of interest until you sign the agreement. No money moves through PropLink."
+                    title="Waiting for the Lead Investor"
+                    tone="muted"
+                    testId="waiting-for-lead"
+                  >
+                    <p className="text-sm text-body">
+                      The Lead Investor pledges their share first (at least{" "}
+                      {LEAD_MINIMUM_SHARE_PERCENT}% of the capital). Co-investors can then
+                      pledge for the rest. We&apos;ll email you when that happens if you
+                      have registered interest.
+                    </p>
+                  </Panel>
+                ) : project.kycApproved ? (
+                  <Panel
+                    title={
+                      project.lead?.isMe ? "Pledge your share first" : "Make a pledge"
+                    }
+                    description={
+                      project.lead?.isMe
+                        ? `As Lead Investor you anchor the round: pledge at least ${formatPence(project.leadMinimumGBP)} (${LEAD_MINIMUM_SHARE_PERCENT}% of the capital). Co-investors can pledge the rest once you have. A pledge is an expression of interest until you sign the agreement.`
+                        : "A pledge is an expression of interest until you sign the agreement. No money moves through PropLink."
+                    }
                   >
                     <PledgeCalculator
                       projectId={project.id}
                       capital={project.capitalRequiredGBP.toString()}
-                      minimum={project.minimumPledgeGBP.toString()}
+                      minimum={(project.lead?.isMe
+                        ? project.leadMinimumGBP
+                        : project.minimumPledgeGBP
+                      ).toString()}
                       pledgedSoFar={project.progress.pledgedGBP.toString()}
                       expectedProfit={
                         project.expectedProfitForCalculator?.toString() ?? null
@@ -417,7 +535,7 @@ export default async function InvestorProjectPage({
                 <Panel title="Pledges" tone="muted">
                   <p className="text-sm text-muted">
                     {project.status === InvestorProjectStatus.PUBLISHED
-                      ? "Pledges open once the Lead Investor is confirmed."
+                      ? "Pledges open once the Lead Investor is confirmed and has pledged their share."
                       : "This project is not taking pledges."}
                   </p>
                 </Panel>
@@ -447,13 +565,57 @@ export default async function InvestorProjectPage({
                     {project.progress.pledgeCount === 1 ? "" : "s"}
                   </span>
                 </p>
+                {project.lead && (
+                  <p className="mt-3 text-sm text-body" data-testid="lead-commitment">
+                    Lead Investor:{" "}
+                    {project.leadCommitted ? (
+                      <strong className="text-success">pledged</strong>
+                    ) : (
+                      <strong>not pledged yet</strong>
+                    )}
+                  </p>
+                )}
               </Panel>
             }
           />
         </TabBody>
       )}
 
-      {tab === "property" && (
+      {tab === "property" && project.report && (
+        <TabBody>
+          <PropertyReportView
+            report={{
+              ...project.report,
+              // Location follows the landlord's disclosure choice, not the report.
+              title: `${project.report.title} · ${project.property.location}`,
+            }}
+          />
+          <details className="rounded-3xl border border-line bg-white p-5 shadow-sm sm:p-6">
+            <summary className="cursor-pointer text-sm font-semibold text-primary">
+              Owner&apos;s original description
+            </summary>
+            <div className="mt-4">
+              <FactList
+                testId="investor-property"
+                items={[
+                  { label: "Location", value: project.property.location },
+                  {
+                    label: "Landlord",
+                    value: project.property.landlordName ?? "Not disclosed",
+                  },
+                  {
+                    label: "Description",
+                    value: project.property.description ?? "Not disclosed",
+                    wide: true,
+                  },
+                ]}
+              />
+            </div>
+          </details>
+        </TabBody>
+      )}
+
+      {tab === "property" && !project.report && (
         <TabBody>
           <Panel
             title="The property"
@@ -581,6 +743,11 @@ export default async function InvestorProjectPage({
               />
             </Panel>
           )}
+          {myAccount && (
+            <Panel title="Client account">
+              <MyClientAccount view={myAccount} />
+            </Panel>
+          )}
         </TabBody>
       )}
 
@@ -588,9 +755,9 @@ export default async function InvestorProjectPage({
         <TabBody>
           <Panel
             title="Project chats"
-            description="Chats open once PropLink authorises them, and need an active subscription on both sides. Pledging does not need one."
+            description="A chat opens once PropLink authorises it, and needs an active subscription on both sides. Pledging does not need one."
           >
-            <SubscriptionGate reason="Project chats need an active Lead Investor or Co-Investor subscription, and PropLink's authorisation for each chat. Browsing and pledging stay free.">
+            <SubscriptionGate reason="Project chats need an active Lead Investor or Co-Investor subscription. Browsing and pledging stay free.">
               <div className="flex flex-wrap gap-3">
                 <ActionButton
                   action={projectChatAction}

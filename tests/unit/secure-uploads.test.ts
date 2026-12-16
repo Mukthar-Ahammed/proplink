@@ -37,7 +37,35 @@ import { declaredTypeMatches, detectFileType } from "@/services/uploads/sniff";
 
 const mockDb = vi.mocked(db, true);
 const OWNER = { profileId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", legacyUserId: "u1" };
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+/** A minimal well-formed PNG: signature, IHDR, a tEXt (metadata) chunk, IEND. */
+function pngChunk(type: string, data: number[]): number[] {
+  const n = data.length;
+  return [
+    (n >>> 24) & 255,
+    (n >>> 16) & 255,
+    (n >>> 8) & 255,
+    n & 255,
+    ...[...type].map((c) => c.charCodeAt(0)),
+    ...data,
+    0,
+    0,
+    0,
+    0,
+  ];
+}
+const PNG = new Uint8Array([
+  0x89,
+  0x50,
+  0x4e,
+  0x47,
+  0x0d,
+  0x0a,
+  0x1a,
+  0x0a,
+  ...pngChunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]),
+  ...pngChunk("tEXt", [...new TextEncoder().encode("Location 51.5,-0.1")]),
+  ...pngChunk("IEND", []),
+]);
 const PDF = new TextEncoder().encode("%PDF-1.7\nhello");
 const EXE = new TextEncoder().encode("MZ\x90\x00 pretend executable");
 const TEXT = new TextEncoder().encode("plain notes");
@@ -108,6 +136,10 @@ describe("uploadFile", () => {
     });
     expect(statusUpdates()).toEqual([UploadStatus.AVAILABLE]);
     expect([...store.objects.keys()]).toEqual([`private:files/${result.fileId}`]);
+    // ADR-085: the stored copy has lost its metadata chunk.
+    const stored = new TextDecoder("latin1").decode([...store.objects.values()][0]);
+    expect(stored).not.toContain("tEXt");
+    expect(stored).toContain("IHDR");
   });
 
   it("rejects the EICAR test file and deletes it from quarantine", async () => {

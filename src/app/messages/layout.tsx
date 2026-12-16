@@ -12,7 +12,6 @@ import {
   LANDLORD_FRAME,
   type PortalFrame,
 } from "@/components/portal/portalFrames";
-import { areFlipperFlowsEnabled } from "@/env";
 import { Role } from "@/generated/prisma/enums";
 import { auth } from "@/lib/auth";
 import { PORTAL_HOME, PORTAL_LABEL } from "@/lib/portalHome";
@@ -41,7 +40,7 @@ function navFor(
         item.href === "/messages" ? { ...item, premium: true } : item,
       );
     case Role.INVESTOR:
-      return getInvestorNav(investorType, areFlipperFlowsEnabled());
+      return getInvestorNav(investorType);
     case Role.LANDLORD:
       return LANDLORD_NAV;
     case Role.BUYER:

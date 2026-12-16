@@ -2,14 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
 import type { ProjectFormState } from "@/components/projects/ProjectTermsForm";
 import { Role } from "@/generated/prisma/enums";
 import { requireRole } from "@/lib/authz";
 import { ensureProjectThread } from "@/services/chat/threads";
 import { resolveCoInvestorAlias, toggleFavourite } from "@/services/projects/community";
-import type { Actor } from "@/services/projects/common";
-import { respondToNomination } from "@/services/projects/lead";
+import { announceSafely, type Actor } from "@/services/projects/common";
+import {
+  announceLeadWithdrew,
+  announceProjectOpen,
+  respondToNomination,
+} from "@/services/projects/lead";
 import { cancelPledge, createPledge } from "@/services/projects/pledges";
 import { formatPounds } from "@/services/projects/shares";
 import { expressInterest, withdrawInterest } from "@/services/projects/projects";
@@ -83,10 +88,16 @@ export async function pledgeAction(
     text(formData, "idempotencyKey"),
   );
   if (!result.ok) return { kind: "error", message: result.error };
+  // ADR-088: the Lead's pledge opens the round to co-investors; tell them.
+  if (result.data.leadCommitted) {
+    after(() => announceSafely(() => announceProjectOpen(projectId)));
+  }
   revalidatePath(`/investor/projects/${projectId}`);
   return {
     kind: "done",
-    message: `Pledged ${formatPounds(result.data.amountGBP)}: your share is ${result.data.share}.`,
+    message: result.data.leadCommitted
+      ? `Pledged ${formatPounds(result.data.amountGBP)}: your share is ${result.data.share}. Co-investors can now pledge for the rest.`
+      : `Pledged ${formatPounds(result.data.amountGBP)}: your share is ${result.data.share}.`,
   };
 }
 
@@ -96,8 +107,12 @@ export async function cancelPledgeAction(
 ): Promise<ProjectFormState> {
   const investor = await investorActor();
   if (!investor) return { kind: "error", message: "Sign in as an Investor" };
-  const result = await cancelPledge(investor, text(formData, "pledgeId"));
+  const pledgeId = text(formData, "pledgeId");
+  const result = await cancelPledge(investor, pledgeId);
   if (!result.ok) return { kind: "error", message: result.error };
+  // ADR-088: if this was the Lead's pledge, co-investors and the Agent hear
+  // that new co-investor pledges are paused (no-op for anyone else).
+  after(() => announceSafely(() => announceLeadWithdrew(pledgeId)));
   revalidatePath(`/investor/projects/${text(formData, "projectId")}`);
   return { kind: "done", message: "Pledge cancelled." };
 }
@@ -117,7 +132,7 @@ export async function favouriteAction(
   return { kind: "done", message: result.data.favourite ? "Saved." : "Removed." };
 }
 
-/** Task 3: ask PropLink to open a chat with the project's Agent or Lead (Admin authorises). */
+/** Task 3: open a chat with the project's Agent or Lead (no Admin step, ADR-089). */
 export async function projectChatAction(
   _previous: ProjectFormState,
   formData: FormData,

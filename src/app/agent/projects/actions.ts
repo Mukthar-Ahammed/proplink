@@ -97,7 +97,7 @@ export async function leadNominationAction(
   };
 }
 
-/** Task 3: ask PropLink to open a chat with one of the project's investors. */
+/** Task 3: open a chat with one of the project's investors (ADR-089). */
 export async function agentProjectChatAction(
   _previous: ProjectFormState,
   formData: FormData,

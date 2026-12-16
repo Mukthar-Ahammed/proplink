@@ -22,6 +22,7 @@ const PAIR: Record<string, string> = {
   LANDLORD_AGENT: "Landlord and agent",
   AGENT_INVESTOR: "Agent and investor",
   LEAD_CO_INVESTOR: "Lead and co-investor",
+  SOLICITOR_PARTY: "Project Solicitor",
   BUYER_AGENT: "Buyer and agent",
 };
 const STATUS: Record<string, string> = {
@@ -66,10 +67,7 @@ export function ThreadList({
         )}
       </header>
       {threads.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted">
-          No conversations yet. A chat opens once PropLink authorises it (buyer enquiries
-          open straight away).
-        </p>
+        <p className="px-4 py-8 text-center text-sm text-muted">No conversations yet.</p>
       ) : (
         <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
           {threads.map((thread) => {

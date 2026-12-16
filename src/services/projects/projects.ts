@@ -23,6 +23,7 @@ import {
   proposalActionLimits,
   UNVERIFIED_AGENT_MESSAGE,
 } from "@/services/landlord/marketplace";
+import { publishingPrice } from "@/services/landlord/priceAgreement";
 import { deliverOnce } from "@/services/notifications/deliveries";
 import {
   bad,
@@ -31,6 +32,11 @@ import {
   VISIBLE_TO_INVESTORS,
   type Actor,
 } from "@/services/projects/common";
+import {
+  currentLeadRound,
+  isLeadStage,
+  leadCompetitionEligibility,
+} from "@/services/projects/leadCompetition";
 
 /**
  * Publishing investor projects (Phase 4 Task 1, ADR-044; TRD AG-5 to AG-7,
@@ -173,6 +179,12 @@ export async function publishProject(
   const parsed = projectTermsSchema(now).safeParse(raw);
   if (!parsed.success)
     return bad(parsed.error.issues[0]?.message ?? "Check the project details");
+  // ADR-093 (brief §4 steps 3 and 5): the landlord agreed the price in the
+  // Agent's latest report, which carries the future vision. The agreed price
+  // is the fixed purchase price, whatever the form sent.
+  const price = await publishingPrice(mandate.id);
+  if (!price.ok) return price;
+  const terms = { ...parsed.data, purchase: price.priceGBP };
 
   const projectId = randomUUID();
   try {
@@ -183,7 +195,7 @@ export async function publishProject(
         listingId: mandate.listingId,
         agentId: mandate.agentId,
         publishedBy: actor.profileId,
-        ...termsData(parsed.data),
+        ...termsData(terms),
       },
     });
   } catch (error) {
@@ -223,13 +235,16 @@ export async function updateProjectTerms(
   const parsed = projectTermsSchema(now).safeParse(raw);
   if (!parsed.success)
     return bad(parsed.error.issues[0]?.message ?? "Check the project details");
+  // ADR-093: the purchase price is the one the landlord agreed; it never changes here.
+  const { purchaseGBP: _agreedPrice, ...changes } = termsData(parsed.data);
+  void _agreedPrice;
   const updated = await db.investorProject.updateMany({
     where: {
       id: projectId,
       status: InvestorProjectStatus.PUBLISHED,
       ...allowed.agentFilter,
     },
-    data: termsData(parsed.data),
+    data: changes,
   });
   if (updated.count === 0) {
     return bad("Terms can only change before the project opens for investment", 409);
@@ -258,10 +273,18 @@ export async function announceProject(projectId: string) {
     select: { id: true, title: true },
   });
   if (!project) return { sent: 0, skipped: 0, failed: 0, duplicate: 0 };
+  // ADR-097: at the Lead stage the round opens now and only eligible Leads
+  // (KYC approved, active Lead subscription) hear about the project.
+  const leadStage = await isLeadStage(project.id);
+  if (leadStage) await currentLeadRound(project.id);
   const result = { sent: 0, skipped: 0, failed: 0, duplicate: 0 };
   const deliverPage = async (queue: string[]) => {
     const worker = async () => {
       for (let id = queue.shift(); id; id = queue.shift()) {
+        if (leadStage && !(await leadCompetitionEligibility(id)).ok) {
+          result.skipped += 1;
+          continue;
+        }
         const outcome = await deliverOnce({
           profileId: id,
           eventKey: "project.published",
@@ -269,7 +292,7 @@ export async function announceProject(projectId: string) {
           send: (to) =>
             sendProjectEmail({
               to,
-              notice: "published",
+              notice: leadStage ? "lead_round_open" : "published",
               projectTitle: project.title,
               path: PROJECT_PATH.investor(project.id),
             }),

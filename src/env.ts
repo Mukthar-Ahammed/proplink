@@ -44,6 +44,26 @@ function isStrictProduction(
   return nodeEnv === "production" && propLinkEnv !== "demo";
 }
 
+/**
+ * ADR-109: the legally gated v3.0 features. Each is on outside production
+ * and off in production until explicitly switched on after sign-off.
+ */
+export function resolveLegalGates(
+  given: {
+    LEAD_COMPETITION_ENABLED?: boolean;
+    SOLICITOR_COMPETITION_ENABLED?: boolean;
+    CO_INVESTOR_OFFERS_ENABLED?: boolean;
+  },
+  strictProduction: boolean,
+) {
+  return {
+    LEAD_COMPETITION_ENABLED: given.LEAD_COMPETITION_ENABLED ?? !strictProduction,
+    SOLICITOR_COMPETITION_ENABLED:
+      given.SOLICITOR_COMPETITION_ENABLED ?? !strictProduction,
+    CO_INVESTOR_OFFERS_ENABLED: given.CO_INVESTOR_OFFERS_ENABLED ?? !strictProduction,
+  };
+}
+
 const serverEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -86,6 +106,12 @@ const serverEnvSchema = z
     STRIPE_WEBHOOK_SECRET: optionalString,
     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: optionalString,
     AI_PROVIDER: optionalEnum(["mock", "anthropic", "disabled"]),
+    // V3-6 (ADR-105): booked calls. No live provider is chosen yet (OD-62),
+    // so production keeps calls off.
+    CALLS_PROVIDER: optionalEnum(["mock", "disabled"]),
+    // V3-6 (ADR-107): web push. The live sender needs VAPID keys (BLOCKERS),
+    // so production keeps push off.
+    PUSH_PROVIDER: optionalEnum(["mock", "disabled"]),
     // Phase 4 Task 6 (ADR-048): e-signature. Default Dropbox Sign [OWNER confirms].
     ESIGN_PROVIDER: optionalEnum(["mock", "dropbox_sign"]),
     ESIGN_API_KEY: optionalString,
@@ -94,6 +120,8 @@ const serverEnvSchema = z
     ESIGN_TEST_MODE: booleanEnv,
     // Phase 5 Task 3 (ADR-056): maps. Mock until the Google keys exist (H2.2).
     MAPS_PROVIDER: optionalEnum(["mock", "google"]),
+    // ADR-083: postcode → area lookup. postcodes.io is keyless; tests use the mock.
+    POSTCODE_LOOKUP_PROVIDER: optionalEnum(["mock", "postcodes_io"]),
     GOOGLE_MAPS_SERVER_KEY: optionalString,
     GOOGLE_MAPS_BROWSER_KEY: optionalString,
     GOOGLE_MAPS_API_KEY: optionalString,
@@ -108,6 +136,19 @@ const serverEnvSchema = z
     FINANCIAL_PROMOTIONS_REVIEWED: booleanEnv,
     FLIPPER_FLOWS_ENABLED: booleanEnv,
     SYNDICATE_PAYMENTS_ENABLED: booleanEnv,
+    // ADR-087 (OD-44): card payments of solicitor invoices, off until the owner
+    // and compliance sign-off (H-task in docs/HUMAN_TASKS.md).
+    SOLICITOR_FEE_PAYMENTS_ENABLED: booleanEnv,
+    // ADR-098 (Brief §8, §14): the 1% platform fee on net profit, taken by
+    // the Solicitor at settlement. Off until legal sign-off (SRA referral fees).
+    PLATFORM_FEE_ENABLED: booleanEnv,
+    // ADR-109 (Brief §14, OD-66): features waiting for a lawyer's written
+    // sign-off. On in development, tests and the demo; OFF in production
+    // unless set to true once the sign-off is recorded in
+    // docs/compliance/V3-LEGAL-GATES.md.
+    LEAD_COMPETITION_ENABLED: booleanEnv,
+    SOLICITOR_COMPETITION_ENABLED: booleanEnv,
+    CO_INVESTOR_OFFERS_ENABLED: booleanEnv,
   })
   .superRefine((env, ctx) => {
     // ADR-076: the hosted demo is a production build that may use mock
@@ -225,6 +266,14 @@ const serverEnvSchema = z
       });
     }
 
+    if (strictProduction && env.POSTCODE_LOOKUP_PROVIDER === "mock") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["POSTCODE_LOOKUP_PROVIDER"],
+        message: "Production cannot use the mock postcode lookup",
+      });
+    }
+
     const aiProvider = env.AI_PROVIDER ?? (strictProduction ? "anthropic" : "mock");
     if (aiProvider === "anthropic" && !env.ANTHROPIC_API_KEY) {
       ctx.addIssue({
@@ -238,6 +287,22 @@ const serverEnvSchema = z
         code: "custom",
         path: ["AI_PROVIDER"],
         message: "Production cannot use the mock AI provider (use anthropic or disabled)",
+      });
+    }
+
+    if (strictProduction && env.PUSH_PROVIDER === "mock") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PUSH_PROVIDER"],
+        message: "Production cannot use the mock push provider (use disabled)",
+      });
+    }
+
+    if (strictProduction && env.CALLS_PROVIDER === "mock") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CALLS_PROVIDER"],
+        message: "Production cannot use the mock call provider (use disabled)",
       });
     }
 
@@ -437,6 +502,9 @@ export function parseServerEnv(source: NodeJS.ProcessEnv) {
      * outside production builds, and in the hosted demo.
      */
     ALLOW_MOCKS: !strictProduction,
+    POSTCODE_LOOKUP_PROVIDER:
+      parsed.POSTCODE_LOOKUP_PROVIDER ??
+      (parsed.NODE_ENV === "test" ? "mock" : "postcodes_io"),
     RATE_LIMIT_PROVIDER:
       parsed.RATE_LIMIT_PROVIDER ?? (strictProduction ? "upstash" : "memory"),
     EMAIL_PROVIDER: parsed.EMAIL_PROVIDER ?? (strictProduction ? "resend" : "mock"),
@@ -450,6 +518,8 @@ export function parseServerEnv(source: NodeJS.ProcessEnv) {
     STRIPE_PROVIDER: parsed.STRIPE_PROVIDER ?? (strictProduction ? "stripe" : "mock"),
     AI_PROVIDER: parsed.AI_PROVIDER ?? (strictProduction ? "anthropic" : "mock"),
     AI_MODEL: parsed.AI_MODEL ?? "claude-opus-5-5",
+    CALLS_PROVIDER: parsed.CALLS_PROVIDER ?? (strictProduction ? "disabled" : "mock"),
+    PUSH_PROVIDER: parsed.PUSH_PROVIDER ?? (strictProduction ? "disabled" : "mock"),
     ESIGN_PROVIDER: parsed.ESIGN_PROVIDER ?? (strictProduction ? "dropbox_sign" : "mock"),
     // Test mode unless explicitly turned off (only production deployments may).
     ESIGN_TEST_MODE: parsed.ESIGN_TEST_MODE ?? !strictProduction,
@@ -460,6 +530,9 @@ export function parseServerEnv(source: NodeJS.ProcessEnv) {
     FINANCIAL_PROMOTIONS_REVIEWED: parsed.FINANCIAL_PROMOTIONS_REVIEWED ?? false,
     FLIPPER_FLOWS_ENABLED: parsed.FLIPPER_FLOWS_ENABLED ?? false,
     SYNDICATE_PAYMENTS_ENABLED: parsed.SYNDICATE_PAYMENTS_ENABLED ?? false,
+    SOLICITOR_FEE_PAYMENTS_ENABLED: parsed.SOLICITOR_FEE_PAYMENTS_ENABLED ?? false,
+    PLATFORM_FEE_ENABLED: parsed.PLATFORM_FEE_ENABLED ?? false,
+    ...resolveLegalGates(parsed, strictProduction),
   };
 }
 
@@ -493,6 +566,35 @@ export function isFinancialPromotionsReviewed(): boolean {
 export function areFlipperFlowsEnabled(): boolean {
   const env = getServerEnv();
   return env.FLIPPER_FLOWS_ENABLED === true && env.FINANCIAL_PROMOTIONS_REVIEWED === true;
+}
+
+/** ADR-087: the Lead Investor may pay solicitor invoices by card. */
+export function areSolicitorFeePaymentsEnabled(): boolean {
+  return getServerEnv().SOLICITOR_FEE_PAYMENTS_ENABLED === true;
+}
+
+/** ADR-098: settlement deducts the 1% platform fee from net profit. */
+export function isPlatformFeeEnabled(): boolean {
+  return getServerEnv().PLATFORM_FEE_ENABLED === true;
+}
+
+/** What a member is told when a legally gated feature is off (ADR-109). */
+export const NOT_YET_AVAILABLE =
+  "This is not available yet. PropLink will open it once its legal checks are complete.";
+
+/** ADR-109: automatic Lead Investor winners (UK data protection check). */
+export function isLeadCompetitionEnabled(): boolean {
+  return getServerEnv().LEAD_COMPETITION_ENABLED === true;
+}
+
+/** ADR-109: one competing Solicitor acting for all parties (conflict check). */
+export function isSolicitorCompetitionEnabled(): boolean {
+  return getServerEnv().SOLICITOR_COMPETITION_ENABLED === true;
+}
+
+/** ADR-109: Co-Investor offers, from any country (FCA and overseas checks). */
+export function areCoInvestorOffersEnabled(): boolean {
+  return getServerEnv().CO_INVESTOR_OFFERS_ENABLED === true;
 }
 
 /** The hosted demo deployment (ADR-076): shows the demo banner and noindex. */

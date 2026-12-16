@@ -8,10 +8,16 @@ investment money moves through the app. Everything needed to develop this projec
 lives **in this repo** — a fresh Claude Code session (or human) should be productive
 after reading this file and the docs it points to.
 
-**Sources of truth, in order:** (1) the three business PDFs in `docs/business/`
-(TRD v1.0, Clarification Questions, Clarification Answers v1.2); (2)
-`docs/PROPLINK_PHASE_PROMPTS.md`, the current Phase 0–7 roadmap that implements
-them; (3) everything else. The Master Document, the 12-week Sprint Plan and
+**Sources of truth, in order (ADR-094):** (1) **Developer Brief v3.0**
+(`docs/business/PropLink_UK_Developer_Brief_v3.0.pdf`), issued by the client;
+it wins wherever it differs from the earlier documents; (2) the earlier
+business PDFs in `docs/business/` (TRD v1.0, Clarification Questions,
+Clarification Answers v1.2), where the brief is silent; (3)
+`docs/BRIEF-V3-PHASE-PLAN.md` for the v3.0 work (where it stands:
+`docs/V3-RESUME.md`) and `docs/PROPLINK_PHASE_PROMPTS.md`, the Phase 0–7
+roadmap that built the app before it; (4) everything else. Where the brief
+reverses a recorded decision, follow the open decision logged for it
+(OD-51 to OD-59) rather than either document silently. The Master Document, the 12-week Sprint Plan and
 `docs/implementation/PROPLINK-IMPLEMENTATION-PLAN.md` describe an earlier
 business model and are **superseded** (ADR-019).
 
@@ -19,8 +25,10 @@ business model and are **superseded** (ADR-019).
 
 | Document                                   | What it holds                                                                                   | Read when                               |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `docs/business/*.pdf`                      | Business source of truth: TRD v1.0, Clarification Questions Q1–Q44, Clarification Answers v1.2  | When a business rule is in doubt        |
-| `docs/PROPLINK_PHASE_PROMPTS.md`           | Current roadmap: master rules, Phases 0–7, exit gates, PDF → phase traceability (Appendix C)    | Before starting or planning any phase   |
+| `docs/business/PropLink_UK_Developer_Brief_v3.0.pdf` | Business source of truth (ADR-094): the client's Developer Brief v3.0 | Always, before planning or building |
+| `docs/BRIEF-V3-PHASE-PLAN.md`, `docs/V3-RESUME.md` | The v3.0 phases V3-0 to V3-7 with a source tag per task; where the work stands | Before any v3.0 work |
+| `docs/business/*.pdf`                      | Earlier business PDFs (where v3.0 is silent): TRD v1.0, Clarification Questions Q1–Q44, Clarification Answers v1.2  | When a business rule is in doubt        |
+| `docs/PROPLINK_PHASE_PROMPTS.md`           | Roadmap that built the app before v3.0: master rules, Phases 0–7, exit gates, PDF → phase traceability (Appendix C) | Before starting or planning any phase   |
 | `docs/CONTEXT.md`                          | Product/domain context: roles, pipeline, compliance constraints, current phase                  | Always, first                           |
 | `docs/PROJECT-STATUS.md`                   | Status snapshot across all areas                                                                | Start of every session                  |
 | `docs/phases/PHASE-N-REPORT.md`            | Per-phase report: what was built, verification results, exit-gate checklist                     | When working in that phase              |
@@ -50,7 +58,7 @@ reflected in the relevant `docs/*.md` file in the same piece of work** — not l
 
 ## ⚠️ Non-negotiable constraints (from the business PDFs and phase prompts)
 
-1. **No investment money in the app.** `SYNDICATE_PAYMENTS_ENABLED=false` stays false; any code path that would create a charge for pledges must throw while false. Investment funds move only through solicitor-managed bank accounts outside the app. **Stripe is used only for subscriptions — Agents, Lead Investors and Co-Investors (monthly/yearly, Admin-managed prices).** Landlords and Buyers never pay. There are no boosts; advertising has no billing until the owner sets a pricing model (OD-11). `FINANCIAL_PROMOTIONS_REVIEWED` and `FLIPPER_FLOWS_ENABLED` stay false without written owner/legal sign-off.
+1. **No investment money in the app.** `SYNDICATE_PAYMENTS_ENABLED=false` stays false; any code path that would create a charge for pledges must throw while false. Investment funds move only through solicitor-managed bank accounts outside the app. **Stripe is used only for subscriptions — Agents, Lead Investors and Co-Investors (monthly/yearly, Admin-managed prices) — and (ADR-087) for the project Solicitor's invoiced fees, paid by the Lead Investor straight to the firm's Connect account behind `SOLICITOR_FEE_PAYMENTS_ENABLED` (default false); never client money such as deposits.** Landlords and Buyers never pay. There are no boosts; advertising has no billing until the owner sets a pricing model (OD-11). `FINANCIAL_PROMOTIONS_REVIEWED` and `FLIPPER_FLOWS_ENABLED` stay false without written owner/legal sign-off.
 2. **KYC gate.** No syndicate pledge without `kycStatus = APPROVED` — enforced **server-side**.
 3. Money is **integer pence** in all `*GBP` fields — never floats.
 4. Business logic lives in `/src/services`; route handlers stay thin (validate with Zod → call service → respond).

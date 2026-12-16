@@ -1,6 +1,8 @@
 # ADR-043: Authorised one-to-one chat with private Realtime
 
-- **Status:** Accepted (2026-11-18)
+- **Status:** Accepted (2026-11-18). **Amended by ADR-089 (2026-11-27):**
+  chats no longer need Admin authorisation; they open when created, and
+  only the subscription rule below still gates sending.
 - **Phase:** 3, Tasks 2-8 · **Business sources:** TRD §7 and CH-1 to CH-6,
   acceptance criterion 4; Q10 (interest step leads to an Admin-authorised
   chat), Q11 (per-agent threads), Q9 (former Agent loses chat access), Q12

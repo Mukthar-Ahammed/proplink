@@ -8,6 +8,7 @@ import {
   signupBuyer,
   signupInvestor,
   signupLandlord,
+  signupSolicitor,
   type AuthActionResult,
 } from "@/app/(auth)/actions";
 import {
@@ -20,8 +21,9 @@ import { PasswordInput } from "@/components/auth/PasswordInput";
 import { TurnstileWidget } from "@/components/security/TurnstileWidget";
 import { runAuthAction } from "@/lib/security/auth-action-client";
 
-// Public sign-up is limited to these three roles (Phase 1 Task 2). Agents join
-// by Admin invitation only; there is no Agent option here or in the API.
+// Public sign-up is limited to these roles (Phase 1 Task 2; Solicitors apply
+// here from ADR-095, Brief v3.0 §3). Agents join by Admin invitation only;
+// there is no Agent option here or in the API.
 // Each role's description renders in the same fixed three-line slot under the
 // switch, so changing role never changes the page height (no scroll jump).
 const roles = [
@@ -39,6 +41,11 @@ const roles = [
     value: "BUYER",
     label: "Buyer",
     hint: "Search approved listings with disclosed defects, then enquire, book viewings and make offers. Always free.",
+  },
+  {
+    value: "SOLICITOR",
+    label: "Solicitor",
+    hint: "Apply to act on PropLink projects. After signing up you add your firm details, SRA number, insurance and fixed fees; PropLink checks them before you can bid.",
   },
 ] as const;
 
@@ -75,6 +82,7 @@ export default function RegisterPage() {
         // in a project, set per project (TRD CI-1; ADR-072), not at sign-up.
         if (form.role === "INVESTOR") return signupInvestor(base);
         if (form.role === "LANDLORD") return signupLandlord(base);
+        if (form.role === "SOLICITOR") return signupSolicitor(base);
         return signupBuyer(base);
       });
 
@@ -94,7 +102,7 @@ export default function RegisterPage() {
     <AuthShell
       wide
       title="Create your account"
-      subtitle="Join PropLink UK as a landlord, investor or buyer."
+      subtitle="Join PropLink UK as a landlord, investor, buyer or solicitor."
     >
       <form
         onSubmit={onSubmit}
@@ -153,11 +161,11 @@ export default function RegisterPage() {
 
         <fieldset>
           <legend className={AUTH_LABEL}>I am a…</legend>
-          <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-full border border-line bg-surface p-1">
+          <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-full border border-line bg-surface p-1">
             {roles.map((role) => (
               <label
                 key={role.value}
-                className={`cursor-pointer rounded-full px-2 py-2 text-center text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/40 ${
+                className={`cursor-pointer rounded-full px-1 py-2 text-center text-xs transition-colors sm:px-2 sm:text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/40 ${
                   form.role === role.value
                     ? "bg-accent font-semibold text-white shadow-sm"
                     : "text-secondary hover:bg-background"

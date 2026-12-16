@@ -75,8 +75,7 @@ export default async function BillingPage({
           </p>
         ) : (
           <p className="text-sm text-body">
-            You have no subscription yet. You need one to chat (after PropLink authorises
-            each chat).
+            You have no subscription yet. You need one to send chat messages.
           </p>
         )}
         {state.state !== "none" && (

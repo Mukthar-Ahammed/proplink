@@ -7,6 +7,8 @@ const FROM: Record<string, string> = {
   LANDLORD: "Landlord",
   INVESTOR: "Investor",
   BUYER: "Buyer",
+  AGENT: "Agent",
+  SOLICITOR: "Solicitor",
 };
 const CONTEXT: Record<string, string> = {
   MANDATE: "closed mandate",

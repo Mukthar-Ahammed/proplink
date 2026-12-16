@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { legacyRound } from "../helpers/agent-competition-fixtures";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { authoriseTestAgent } from "../helpers/project-fixtures";
+import { completeSiteVisit } from "../helpers/site-visit-fixtures";
 import { assertSafeIntegrationDatabase } from "../helpers/test-database-safety";
 
 vi.mock("server-only", () => ({}));
@@ -108,6 +110,7 @@ async function listing(
       reviewer?.profileId ?? null,
     ],
   );
+  await legacyRound(client, id);
   return id;
 }
 
@@ -160,10 +163,36 @@ describe.skipIf(!hasDb)("Agent marketplace", () => {
     );
   });
 
+  it("never grants the full address through a proposal (OD-36/OD-37 guard)", async () => {
+    const [admin, landlord] = [await person("ADMIN"), await person("LANDLORD")];
+    const id = await listing(landlord, "APPROVED", admin);
+    const agent = await verifiedAgent();
+    await completeSiteVisit(client, id, agent.profileId);
+    expect((await submitProposal(agentActor(agent), id, PROPOSAL)).ok).toBe(true);
+    await expect(
+      client.query(
+        `UPDATE public.agent_proposals SET "addressGrandfathered" = true WHERE "listingId" = $1`,
+        [id],
+      ),
+    ).rejects.toThrow(/Address access is not granted/);
+    // This Agent sees the address only because the Landlord accepted their
+    // visit (ADR-084); an Agent without a visit never does.
+    expect(await getMarketplaceListing(agentActor(agent), id)).toMatchObject({
+      ok: true,
+      data: { addressVisible: true },
+    });
+    const other = await verifiedAgent();
+    expect(await getMarketplaceListing(agentActor(other), id)).toMatchObject({
+      ok: true,
+      data: { addressVisible: false, addressLine1: null, postcode: null },
+    });
+  });
+
   it("keeps one proposal per Agent even when two submissions race", async () => {
     const [admin, landlord] = [await person("ADMIN"), await person("LANDLORD")];
     const id = await listing(landlord, "APPROVED", admin);
     const agent = await verifiedAgent();
+    await completeSiteVisit(client, id, agent.profileId);
     const results = await Promise.all([
       submitProposal(agentActor(agent), id, PROPOSAL),
       submitProposal(agentActor(agent), id, { ...PROPOSAL, valuation: "190000" }),
@@ -187,6 +216,8 @@ describe.skipIf(!hasDb)("Agent marketplace", () => {
     ];
     const id = await listing(landlord, "APPROVED", admin);
     const [a, b] = [await verifiedAgent(), await verifiedAgent()];
+    await completeSiteVisit(client, id, a.profileId);
+    await completeSiteVisit(client, id, b.profileId);
     await submitProposal(agentActor(a), id, PROPOSAL);
     await submitProposal(agentActor(b), id, {
       ...PROPOSAL,

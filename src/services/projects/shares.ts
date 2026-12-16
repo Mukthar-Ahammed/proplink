@@ -27,6 +27,25 @@ export function sharePpm(pledge: bigint, capital: bigint): bigint {
   return (pledge * PPM) / capital;
 }
 
+/**
+ * Lead-first funding (ADR-088, OD-47). The Lead Investor anchors the round:
+ * they pledge first, at least this share of the capital required, and
+ * co-investors fund the rest. The database guard uses the same number.
+ */
+export const LEAD_MINIMUM_SHARE_PERCENT = 10;
+
+/**
+ * The Lead's minimum pledge: 10% of the capital (rounded up to the penny),
+ * never below the project's minimum pledge and never above the capital.
+ * When less than this remains unfunded, the Lead takes whatever remains
+ * (`previewPledge` lets the final slice be smaller than the minimum).
+ */
+export function leadMinimumPledge(capital: bigint, minimumPledge: bigint): bigint {
+  const share = (capital * BigInt(LEAD_MINIMUM_SHARE_PERCENT) + BigInt(99)) / BigInt(100);
+  const floor = share > minimumPledge ? share : minimumPledge;
+  return floor > capital ? capital : floor;
+}
+
 /** "12.3456%" from ppm. */
 export function formatPpm(ppm: bigint): string {
   const whole = ppm / BigInt(10_000);

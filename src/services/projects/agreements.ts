@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { Prisma } from "@/generated/prisma/client";
 import {
+  AgreementKind,
   AgreementPartyRole,
   AgreementSignerStatus,
   AgreementStatus,
@@ -13,6 +14,8 @@ import {
   PledgeState,
   Role,
 } from "@/generated/prisma/enums";
+import { isPlatformFeeEnabled } from "@/env";
+import { PLATFORM_FEE_BASIS_POINTS } from "@/services/projects/platformFee";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/services/admin/audit";
 import { sendProjectEmail } from "@/services/email/mailer";
@@ -26,11 +29,12 @@ import {
 import type { ServiceResult } from "@/services/landlord/listings";
 import { notifyProfile, poundsToPence } from "@/services/landlord/marketplace";
 import { bad, databaseRule, PROJECT_PATH, type Actor } from "@/services/projects/common";
+import { approvedDraftFor } from "@/services/agreementDrafts/drafts";
 import { assertNoInvestmentPayments } from "@/services/projects/pledges";
 import { formatPpm, PPM, splitByWeight } from "@/services/projects/shares";
 import {
   isProjectSolicitor,
-  solicitorProjectId,
+  solicitorWorkspace,
 } from "@/services/projects/solicitorAccess";
 import {
   createGrantedDownloadLink,
@@ -98,7 +102,50 @@ const prepareSchema = z.object({
   cancellationTerms: optionalText(4000, "Cancellation terms"),
   otherTerms: optionalText(4000, "Other terms"),
   includeLandlord: z.boolean().optional(),
+  /** ADR-101: the project agreement (default) or one of the four pairs. */
+  kind: z.enum(AgreementKind).optional().default(AgreementKind.PROJECT),
+  /**
+   * ADR-101 (Brief §8): the Agent's sales fee, project agreement only. A
+   * percentage of the sale price ("1.5") or a fixed sum in pounds; both blank
+   * means the fee in the Agent's chosen proposal.
+   */
+  agentFeePercent: z
+    .unknown()
+    .optional()
+    .transform((raw, ctx): number | null => {
+      if (raw === undefined || raw === null || raw === "") return null;
+      const text = String(raw).replace(/[%\s]/g, "");
+      if (!/^\d{1,2}(\.\d{1,2})?$/.test(text) || Number(text) <= 0 || Number(text) > 10) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Agent's sales fee: a percentage up to 10",
+        });
+        return z.NEVER;
+      }
+      return Math.round(Number(text) * 100);
+    }),
+  agentFeeFixed: z
+    .unknown()
+    .optional()
+    .transform((raw, ctx): bigint | null => {
+      if (raw === undefined || raw === null || raw === "") return null;
+      const pence = poundsToPence(raw);
+      if (pence === null || pence <= BigInt(0)) {
+        ctx.addIssue({ code: "custom", message: "Agent's sales fee: enter pounds" });
+        return z.NEVER;
+      }
+      return pence;
+    }),
 });
+
+/** ADR-101: who signs each kind of agreement. */
+export const AGREEMENT_KIND_LABEL: Record<AgreementKind, string> = {
+  PROJECT: "Project agreement (all parties, profit shares)",
+  LANDLORD_AGENT: "Landlord and Agent",
+  LANDLORD_INVESTOR: "Landlord and investors",
+  AGENT_INVESTOR: "Agent and investors",
+  INVESTOR_CO_INVESTOR: "Lead Investor and Co-Investors",
+};
 
 async function requireSolicitor(solicitor: Actor, projectId: string) {
   return (
@@ -149,7 +196,21 @@ export async function prepareAgreement(
   if (!uuid.safeParse(projectId).success) return bad("Project not found", 404);
   if (!(await requireSolicitor(solicitor, projectId)))
     return bad("Project not found", 404);
-  const parsed = prepareSchema.safeParse(raw);
+  // ADR-106: prepared from a draft, the document and the kind are the draft's.
+  // Only an approved draft has a file (the database enforces this too).
+  const draftId =
+    raw && typeof raw === "object" && "draftId" in raw && raw.draftId
+      ? String(raw.draftId)
+      : null;
+  const fromDraft = draftId ? await approvedDraftFor(projectId, draftId) : null;
+  if (draftId && !fromDraft) {
+    return bad("Approve the draft before preparing the agreement from it", 409);
+  }
+  const parsed = prepareSchema.safeParse(
+    fromDraft
+      ? { ...(raw as object), draftFileId: fromDraft.fileId, kind: fromDraft.kind }
+      : raw,
+  );
   if (!parsed.success)
     return bad(parsed.error.issues[0]?.message ?? "Check the agreement");
   const terms = parsed.data;
@@ -160,25 +221,70 @@ export async function prepareAgreement(
       status: true,
       mode: true,
       agentId: true,
+      leadInvestorId: true,
       capitalRequiredGBP: true,
+      mandate: { select: { feeType: true, feeBasisPoints: true, feeGBP: true } },
       listing: { select: { ownerId: true } },
       agreements: {
-        where: { status: { in: [AgreementStatus.DRAFT, AgreementStatus.SENT] } },
+        where: {
+          status: { in: [AgreementStatus.DRAFT, AgreementStatus.SENT] },
+          kind: terms.kind,
+        },
         select: { id: true },
       },
     },
   });
   if (!project) return bad("Project not found", 404);
   if (project.agreements.length > 0) {
-    return bad("Finish or void the current agreement before preparing another", 409);
+    return bad(
+      "Finish or void the current agreement of this kind before preparing another",
+      409,
+    );
+  }
+  if (
+    terms.kind !== AgreementKind.PROJECT &&
+    (terms.agentFeePercent || terms.agentFeeFixed)
+  ) {
+    return bad("The Agent's sales fee belongs in the project agreement");
+  }
+  if (terms.agentFeePercent && terms.agentFeeFixed) {
+    return bad("Give the Agent's sales fee as a percentage or a fixed sum, not both");
+  }
+  // Brief §8: the sales fee the Agent and the Landlord agreed in the mandate,
+  // unless the agreement says otherwise.
+  let agentFee: { basisPoints: number | null; fixedGBP: bigint | null } = {
+    basisPoints: terms.agentFeePercent,
+    fixedGBP: terms.agentFeeFixed,
+  };
+  if (
+    terms.kind === AgreementKind.PROJECT &&
+    !agentFee.basisPoints &&
+    !agentFee.fixedGBP
+  ) {
+    const mandate = project.mandate;
+    agentFee =
+      mandate.feeType === "PERCENT"
+        ? { basisPoints: mandate.feeBasisPoints, fixedGBP: null }
+        : { basisPoints: null, fixedGBP: mandate.feeGBP };
   }
   const pledges = await db.projectPledge.findMany({
     where: { projectId, status: { in: [PledgeState.PLEDGED, PledgeState.BINDING] } },
     orderBy: { createdAt: "asc" },
     select: { id: true, investorId: true, amountGBP: true },
   });
-  if (pledges.length === 0)
+  const withInvestors = terms.kind !== AgreementKind.LANDLORD_AGENT;
+  if (withInvestors && pledges.length === 0)
     return bad("There are no pledges to put in an agreement", 409);
+  if (
+    terms.kind === AgreementKind.INVESTOR_CO_INVESTOR &&
+    (!pledges.some((pledge) => pledge.investorId === project.leadInvestorId) ||
+      pledges.length < 2)
+  ) {
+    return bad(
+      "This agreement needs the Lead Investor's pledge and at least one Co-Investor's",
+      409,
+    );
+  }
   // Default shares: pledge ÷ capital, split so they add up to exactly 100%.
   const shares = splitByWeight(
     PPM,
@@ -189,20 +295,38 @@ export async function prepareAgreement(
     partyRole: AgreementPartyRole;
     sharePpm: bigint;
     pledgeId: string | null;
-  }[] = pledges.map((pledge, index) => ({
-    profileId: pledge.investorId,
-    partyRole: AgreementPartyRole.INVESTOR,
-    sharePpm: shares[index].amount,
-    pledgeId: pledge.id,
-  }));
-  parties.push({
-    profileId: project.agentId,
-    partyRole: AgreementPartyRole.AGENT,
-    sharePpm: BigInt(0),
-    pledgeId: null,
-  });
-  // OD-14: the Landlord is a party in a development JV or when the agreement names them.
-  if (terms.includeLandlord || project.mode === InvestorProjectMode.DEVELOPMENT_JV) {
+  }[] = withInvestors
+    ? pledges.map((pledge, index) => ({
+        profileId: pledge.investorId,
+        partyRole: AgreementPartyRole.INVESTOR,
+        // ADR-101: only the project agreement carries profit shares.
+        sharePpm: terms.kind === AgreementKind.PROJECT ? shares[index].amount : BigInt(0),
+        pledgeId: pledge.id,
+      }))
+    : [];
+  const withAgent = (
+    [
+      AgreementKind.PROJECT,
+      AgreementKind.LANDLORD_AGENT,
+      AgreementKind.AGENT_INVESTOR,
+    ] as AgreementKind[]
+  ).includes(terms.kind);
+  const withLandlord =
+    terms.kind === AgreementKind.LANDLORD_AGENT ||
+    terms.kind === AgreementKind.LANDLORD_INVESTOR ||
+    // OD-14: in the project agreement the Landlord is a party in a development
+    // JV or when the agreement names them.
+    (terms.kind === AgreementKind.PROJECT &&
+      (terms.includeLandlord || project.mode === InvestorProjectMode.DEVELOPMENT_JV));
+  if (withAgent) {
+    parties.push({
+      profileId: project.agentId,
+      partyRole: AgreementPartyRole.AGENT,
+      sharePpm: BigInt(0),
+      pledgeId: null,
+    });
+  }
+  if (withLandlord) {
     parties.push({
       profileId: project.listing.ownerId,
       partyRole: AgreementPartyRole.LANDLORD,
@@ -229,6 +353,11 @@ export async function prepareAgreement(
           cancellationPaymentGBP: terms.cancellationPayment,
           cancellationTerms: terms.cancellationTerms,
           otherTerms: terms.otherTerms,
+          kind: terms.kind,
+          agentSalesFeeBasisPoints: agentFee.basisPoints,
+          agentSalesFeeGBP: agentFee.fixedGBP,
+          draftId: fromDraft?.id ?? null,
+          aiUsed: fromDraft?.aiUsed ?? false,
           createdBy: solicitor.profileId,
         },
       });
@@ -256,7 +385,7 @@ export async function prepareAgreement(
     action: "AGREEMENT_PREPARED",
     entity: "InvestorProject",
     entityId: projectId,
-    meta: { agreementId, parties: parties.length },
+    meta: { agreementId, parties: parties.length, kind: terms.kind },
   });
   return { ok: true, data: { agreementId } };
 }
@@ -286,6 +415,7 @@ export async function setPartyShares(
     select: {
       projectId: true,
       status: true,
+      kind: true,
       parties: { select: { id: true, profileId: true } },
     },
   });
@@ -294,6 +424,9 @@ export async function setPartyShares(
   }
   if (agreement.status !== AgreementStatus.DRAFT) {
     return bad("Shares are fixed once the agreement is sent", 409);
+  }
+  if (agreement.kind !== AgreementKind.PROJECT) {
+    return bad("Profit shares belong in the project agreement", 409);
   }
   const next = new Map<string, bigint>();
   for (const party of agreement.parties) {
@@ -355,7 +488,8 @@ export async function sendAgreement(
   if (agreement.status !== AgreementStatus.DRAFT)
     return bad("This agreement was already sent", 409);
   const total = agreement.parties.reduce((sum, party) => sum + party.sharePpm, BigInt(0));
-  if (total !== PPM)
+  // ADR-101: only the project agreement carries profit shares.
+  if (agreement.kind === AgreementKind.PROJECT && total !== PPM)
     return bad(`Shares must add up to 100% (now ${formatPpm(total)})`, 409);
   const missing = agreement.parties.find(
     (party) => !party.profile.active || !party.profile.legacyUser?.email,
@@ -516,6 +650,11 @@ export async function reissueAgreement(
           cancellationPaymentGBP: old.cancellationPaymentGBP,
           cancellationTerms: old.cancellationTerms,
           otherTerms: old.otherTerms,
+          kind: old.kind,
+          agentSalesFeeBasisPoints: old.agentSalesFeeBasisPoints,
+          agentSalesFeeGBP: old.agentSalesFeeGBP,
+          draftId: old.draftId,
+          aiUsed: old.aiUsed,
           createdBy: solicitor.profileId!,
         },
       });
@@ -839,6 +978,23 @@ export type AgreementView = {
   cancellationTerms: string | null;
   otherTerms: string | null;
   endedReason: string | null;
+  /** ADR-106: AI helped draft this agreement (the Solicitor approved it). */
+  aiUsed: boolean;
+  /** ADR-098: the platform fee on net profit the agreement must show (null: off). */
+  platformFeeBasisPoints: number | null;
+  /**
+   * ADR-099 fee layer 2 (Brief §6): the appointed Solicitor's confirmed fixed
+   * fee and disbursements. Frozen by the database once bidding closed.
+   */
+  solicitorFee: {
+    firm: string;
+    feeGBP: bigint;
+    disbursementsGBP: bigint;
+    disbursementsNote: string | null;
+  } | null;
+  /** ADR-101: which agreement this is, and the Agent's sales fee it fixes. */
+  kind: AgreementKind;
+  agentSalesFee: { basisPoints: number | null; fixedGBP: bigint | null } | null;
   /** Everyone (managers) or only the viewer's own row (parties). */
   parties: {
     profileId: string;
@@ -872,7 +1028,9 @@ export async function listAgreements(
   const manager =
     viewer.role === Role.ADMIN ||
     (viewer.role === Role.AGENT && project.agentId === viewer.profileId) ||
-    (viewer.role === Role.SOLICITOR && (await solicitorProjectId(viewer)) === projectId);
+    // A closed workspace still reads its agreements (Brief §4 step 14).
+    (viewer.role === Role.SOLICITOR &&
+      (await solicitorWorkspace(viewer, projectId)) !== null);
   if (!manager && viewer.role !== Role.INVESTOR && viewer.role !== Role.LANDLORD)
     return null;
   const agreements = await db.projectAgreement.findMany({
@@ -892,6 +1050,25 @@ export async function listAgreements(
     },
   });
   const canSeeDraft = manager && viewer.role !== Role.AGENT;
+  const appointedBid = agreements.length
+    ? await db.solicitorBid.findFirst({
+        where: { projectId, status: "APPOINTED" },
+        select: {
+          feeGBP: true,
+          disbursementsGBP: true,
+          disbursementsNote: true,
+          firm: { select: { name: true } },
+        },
+      })
+    : null;
+  const solicitorFee = appointedBid
+    ? {
+        firm: appointedBid.firm.name,
+        feeGBP: appointedBid.feeGBP,
+        disbursementsGBP: appointedBid.disbursementsGBP,
+        disbursementsNote: appointedBid.disbursementsNote,
+      }
+    : null;
   return Promise.all(
     agreements.map(async (agreement) => {
       const link = async (fileId: string | null) => {
@@ -922,6 +1099,23 @@ export async function listAgreements(
         cancellationTerms: agreement.cancellationTerms,
         otherTerms: agreement.otherTerms,
         endedReason: agreement.endedReason,
+        // ADR-106: every agreement says whether AI helped draft it.
+        aiUsed: agreement.aiUsed,
+        platformFeeBasisPoints:
+          agreement.kind === AgreementKind.PROJECT && isPlatformFeeEnabled()
+            ? PLATFORM_FEE_BASIS_POINTS
+            : null,
+        // The confirmed Solicitor's fee is a term of the project agreement.
+        solicitorFee: agreement.kind === AgreementKind.PROJECT ? solicitorFee : null,
+        kind: agreement.kind,
+        agentSalesFee:
+          agreement.agentSalesFeeBasisPoints !== null ||
+          agreement.agentSalesFeeGBP !== null
+            ? {
+                basisPoints: agreement.agentSalesFeeBasisPoints,
+                fixedGBP: agreement.agentSalesFeeGBP,
+              }
+            : null,
         parties: visible.map((party) => ({
           profileId: party.profileId,
           name: party.profile.name ?? "Party",
@@ -947,7 +1141,8 @@ export async function listAgreements(
  */
 export async function signedShares(projectId: string) {
   const agreement = await db.projectAgreement.findFirst({
-    where: { projectId, status: AgreementStatus.SIGNED },
+    // ADR-101: profit shares live in the project agreement only.
+    where: { projectId, status: AgreementStatus.SIGNED, kind: AgreementKind.PROJECT },
     orderBy: { version: "desc" },
     select: {
       id: true,

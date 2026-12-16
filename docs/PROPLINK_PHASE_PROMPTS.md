@@ -2,7 +2,7 @@
 
 **How to use:** Paste **MASTER PROMPT** once at the start of your coding-agent session (or save it as `CLAUDE.md` / `docs/AGENT_RULES.md` in the repo). Then paste **one phase prompt at a time**, in order. Do not start a phase until the previous phase's exit gate is passed and its report is written.
 
-Source of truth for the business model: the three PDFs in `docs/business/` (TRD v1.0, Clarification Questions Q1-Q44, Clarification Answers v1.2). Where those PDFs and any older plan disagree (`PropLink_UK_Master_Document.md`, `PropLink_Sprint_Plan_Claude_Code.md`, `implementation/PROPLINK-IMPLEMENTATION-PLAN.md`), **the PDFs and this file win**; the older plans are historical reference only. Appendix C maps every TRD requirement and every clarification question to the phase that delivers it. Current-state source: `docs/PROJECT-STATUS.md` and the latest `docs/phases/PHASE-N-REPORT.md`.
+**Since 2026-12-14 (ADR-094), the client's Developer Brief v3.0 (`docs/business/PropLink_UK_Developer_Brief_v3.0.pdf`) comes first and wins where it differs; its work is planned in `docs/BRIEF-V3-PHASE-PLAN.md`. This file records the Phase 0–7 roadmap that built the app before it.** Earlier source of truth for the business model: the three PDFs in `docs/business/` (TRD v1.0, Clarification Questions Q1-Q44, Clarification Answers v1.2). Where those PDFs and any older plan disagree (`PropLink_UK_Master_Document.md`, `PropLink_Sprint_Plan_Claude_Code.md`, `implementation/PROPLINK-IMPLEMENTATION-PLAN.md`), **the PDFs and this file win**; the older plans are historical reference only. Appendix C maps every TRD requirement and every clarification question to the phase that delivers it. Current-state source: `docs/PROJECT-STATUS.md` and the latest `docs/phases/PHASE-N-REPORT.md`.
 
 _Revised 2026-11-16 to close the gaps found in an alignment review against the three PDFs: Landlord participation after the mandate, Lead Investor assignment, the full chat-pair matrix, the TRD permission matrix, upload-pipeline ordering, the sale-to-ledger handoff, and the Phase 0 carry-overs agreed on 2026-11-13._
 
@@ -402,6 +402,11 @@ GOOGLE_MAPS_SERVER_KEY=                # server-only, restricted
 Subscription prices and yearly discount; behaviour on non-renewal; advertising pricing; ROI formula; loss allocation and cancellation payment (agreement-defined); default investor profile visibility (default private); Admin permission levels; review rules; buyer pre-verification visibility; file size cap; accredited KYC and e-sign providers; whether buyer-agent chat needs Admin authorization; withdraw/delete rules; **how the Lead Investor is assigned** (default: Agent nominates, nominee accepts, Admin approves); **the Landlord's interest and settlement terms in a development JV**; **whether the Solicitor can chat with parties** (default: project updates only); **whether the deterministic returns calculator satisfies Q17's "AI-driven calculator"**; **which review pairs are eligible beyond the TRD examples**; and the **FCA/legal review of the co-investment model, which is a launch blocker.** Each of these has a row in `docs/OPEN_DECISIONS.md`.
 
 # Appendix C: Traceability: business PDFs → phases
+
+> **Developer Brief v3.0 (ADR-094)** now comes first. Its traceability is the
+> source tag on every task in `docs/BRIEF-V3-PHASE-PLAN.md`, which maps each
+> brief section to phases V3-0 to V3-7. This appendix traces the earlier
+> documents (TRD and Clarification Answers) to Phases 0–7.
 
 Every requirement in the TRD and every answered clarification question maps to a phase. An agent finishing a phase checks its rows here; Phase 7 checks all of them.
 

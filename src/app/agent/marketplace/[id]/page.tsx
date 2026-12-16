@@ -22,8 +22,11 @@ import {
   AgentProposalFeeType,
   AgentProposalStatus,
   Role,
+  SiteVisitStatus,
 } from "@/generated/prisma/enums";
 import { requirePageRole } from "@/lib/authz";
+import { conditionTagLabel } from "@/lib/landlordListingOptions";
+import { formatLondon, toLondonLocalInput } from "@/lib/londonTime";
 import { formatPence, getMarketplaceListing } from "@/services/landlord/marketplace";
 
 import {
@@ -32,6 +35,8 @@ import {
   WithdrawProposal,
   type ProposalDefaults,
 } from "./ProposalForms";
+import { CompetitionBanner } from "./CompetitionBanner";
+import { RequestVisitForm, VisitControls } from "./VisitForms";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -52,6 +57,24 @@ const PROPOSAL_TONE: Record<string, "intel" | "default" | "success"> = {
   SUBMITTED: "intel",
   DECLINED: "default",
   SELECTED: "success",
+};
+
+const VISIT_LABEL: Record<string, string> = {
+  REQUESTED: "Visit requested",
+  CONFIRMED: "Visit confirmed",
+  DECLINED: "Visit declined",
+  CANCELLED: "Visit cancelled",
+  EXPIRED: "Visit request expired",
+  COMPLETED: "Visited",
+  DISPUTED: "Visit disputed",
+  NO_SHOW: "Visit did not take place",
+};
+const VISIT_TONE: Record<string, "intel" | "default" | "success" | "warning"> = {
+  REQUESTED: "intel",
+  CONFIRMED: "success",
+  COMPLETED: "success",
+  DISPUTED: "warning",
+  NO_SHOW: "warning",
 };
 
 const PRIMARY_LINK =
@@ -106,16 +129,21 @@ export default async function AgentMarketplaceListingPage({
   }
   const listing = result.data;
   const mine = listing.myProposal;
-  const open =
-    !mine ||
-    mine.status === AgentProposalStatus.SUBMITTED ||
-    mine.status === AgentProposalStatus.WITHDRAWN;
+  // ADR-092: in a competition round the form is open only while offers are.
+  const competition = listing.competition;
+  const competitive = competition !== null && competition.phase !== "legacy";
+  const open = competitive
+    ? listing.canPropose
+    : !mine ||
+      mine.status === AgentProposalStatus.SUBMITTED ||
+      mine.status === AgentProposalStatus.WITHDRAWN;
   const defaults: ProposalDefaults = {
     valuation: mine ? plainPounds(mine.valuationGBP) : "",
     feeType: mine?.feeType === AgentProposalFeeType.FIXED ? "FIXED" : "PERCENT",
     feePercent: mine?.feeBasisPoints ? String(mine.feeBasisPoints / 100) : "",
     feeAmount: mine ? plainPounds(mine.feeGBP) : "",
     contractMonths: mine ? String(mine.contractMonths) : "6",
+    timelineWeeks: mine?.timelineWeeks ? String(mine.timelineWeeks) : "",
     terms: mine?.terms ?? "",
     pitch: mine?.pitch ?? "",
   };
@@ -133,12 +161,35 @@ export default async function AgentMarketplaceListingPage({
     .filter(Boolean)
     .join(" · ");
 
+  // ADR-084: visit first, then propose (OD-39).
+  const visit = listing.myVisit;
+  const visitOpen =
+    visit?.status === SiteVisitStatus.REQUESTED ||
+    visit?.status === SiteVisitStatus.CONFIRMED;
+  const visitDone =
+    visit?.status === SiteVisitStatus.COMPLETED ||
+    visit?.status === SiteVisitStatus.DISPUTED;
+  const now = new Date();
+  const canMarkDone =
+    visit?.status === SiteVisitStatus.CONFIRMED &&
+    !!visit.confirmedSlot &&
+    visit.confirmedSlot.getTime() <= now.getTime();
+  const proposalLocked = !listing.canPropose && !sent;
+
   const tabs: DetailTab[] = [
     { key: "property", label: "The property" },
     {
+      key: "visit",
+      label: "Site visit",
+      // ADR-092: in a round only a shortlisted agent can act on a visit.
+      attention: competitive
+        ? (listing.canRequestVisit && !visitOpen && !visitDone) || canMarkDone
+        : !visit || !(visitOpen || visitDone) || canMarkDone,
+    },
+    {
       key: "proposal",
       label: sent ? "Your proposal" : "Send a proposal",
-      attention: !sent,
+      attention: !sent && listing.canPropose,
     },
   ];
   if (questions.length > 0) {
@@ -175,19 +226,33 @@ export default async function AgentMarketplaceListingPage({
         }
         subtitle="Private listing, approved by PropLink. Do not share it outside PropLink. The landlord's identity and documents are shared only once they choose an agent."
         actions={
-          open && tab !== "proposal" ? (
+          proposalLocked ? (
+            !competitive && tab !== "visit" && !visitOpen ? (
+              <Link href={`${path}?tab=visit`} scroll={false} className={PRIMARY_LINK}>
+                Request a visit
+              </Link>
+            ) : null
+          ) : open && tab !== "proposal" ? (
             <Link href={`${path}?tab=proposal`} scroll={false} className={PRIMARY_LINK}>
               {sent ? "Edit proposal" : "Send a proposal"}
             </Link>
           ) : null
         }
       />
+      {competition && (
+        <div className="mt-6">
+          <CompetitionBanner competition={competition} hasOffer={Boolean(sent)} />
+        </div>
+      )}
 
       <KeyFacts
         items={[
           {
             label: "Location",
-            value: [listing.city, listing.postcode].filter(Boolean).join(", ") || "—",
+            value:
+              [listing.city, listing.postcode ?? listing.district]
+                .filter(Boolean)
+                .join(", ") || "—",
           },
           { label: "Kind", value: kind },
           {
@@ -237,9 +302,11 @@ export default async function AgentMarketplaceListingPage({
               items={[
                 {
                   label: "Address",
-                  value: [listing.addressLine1, listing.city, listing.postcode]
-                    .filter(Boolean)
-                    .join(", "),
+                  value: listing.addressVisible
+                    ? [listing.addressLine1, listing.city, listing.postcode]
+                        .filter(Boolean)
+                        .join(", ")
+                    : `${[listing.city, listing.district].filter(Boolean).join(", ")}. The full address is shared once the landlord accepts you.`,
                 },
                 { label: "Kind", value: kind },
                 {
@@ -251,6 +318,16 @@ export default async function AgentMarketplaceListingPage({
                   value: listing.desiredOutcome ? OUTCOME[listing.desiredOutcome] : null,
                 },
                 { label: "Description", value: listing.description, wide: true },
+                {
+                  label: "Landlord reports",
+                  value:
+                    [
+                      ...listing.conditionTags.map(conditionTagLabel),
+                      listing.conditionNote,
+                    ]
+                      .filter(Boolean)
+                      .join("; ") || null,
+                },
                 { label: "Known defects", value: listing.defects },
                 { label: "Work required", value: listing.requiredWork },
               ]}
@@ -259,7 +336,152 @@ export default async function AgentMarketplaceListingPage({
         </TabBody>
       )}
 
-      {tab === "proposal" && (
+      {tab === "visit" && (
+        <TabBody>
+          <Panel
+            title="Site visit"
+            description={
+              competitive
+                ? "A free valuation visit for shortlisted agents. The landlord sees your request and picks a time; once they accept, you see the full address."
+                : "Visit the property before you propose. The landlord sees your request and picks a time; once they accept, you see the full address."
+            }
+            tone={
+              (competitive
+                ? listing.canRequestVisit && !visitOpen && !visitDone
+                : !visit) || canMarkDone
+                ? "attention"
+                : "default"
+            }
+          >
+            <div className="space-y-5">
+              {visit && (
+                <div className="space-y-2 text-sm text-body">
+                  <p>
+                    <Badge tone={VISIT_TONE[visit.status] ?? "default"}>
+                      {VISIT_LABEL[visit.status] ?? visit.status}
+                    </Badge>
+                  </p>
+                  {visit.status === SiteVisitStatus.REQUESTED && (
+                    <p>
+                      You suggested:{" "}
+                      {visit.proposedSlots.map((slot) => formatLondon(slot)).join(" · ")}{" "}
+                      (UK time). Waiting for the landlord.
+                    </p>
+                  )}
+                  {visit.confirmedSlot &&
+                    (visit.status === SiteVisitStatus.CONFIRMED || visitDone) && (
+                      <p>
+                        <span className="font-semibold text-primary">
+                          {formatLondon(visit.confirmedSlot)}
+                        </span>{" "}
+                        (UK time)
+                      </p>
+                    )}
+                  {visit.status === SiteVisitStatus.CONFIRMED &&
+                    listing.addressVisible && (
+                      <p>
+                        Address:{" "}
+                        <span className="font-semibold text-primary">
+                          {[listing.addressLine1, listing.city, listing.postcode]
+                            .filter(Boolean)
+                            .join(", ")}
+                        </span>
+                      </p>
+                    )}
+                  {visit.accessNotes && (
+                    <p className="rounded-2xl border border-line bg-surface p-3">
+                      Access notes from the landlord: {visit.accessNotes}
+                    </p>
+                  )}
+                  {visit.responseReason &&
+                    (visit.status === SiteVisitStatus.DECLINED ||
+                      visit.status === SiteVisitStatus.CANCELLED) && (
+                      <p className="text-muted">Reason: {visit.responseReason}</p>
+                    )}
+                  {visit.status === SiteVisitStatus.CONFIRMED && !canMarkDone && (
+                    <p className="text-muted">
+                      After the visit time, come back and mark it as done to send your
+                      proposal.
+                    </p>
+                  )}
+                  {visit.status === SiteVisitStatus.DISPUTED && (
+                    <p className="text-warning">
+                      The landlord says this visit didn&apos;t happen. PropLink is
+                      reviewing it.
+                    </p>
+                  )}
+                </div>
+              )}
+              {visit?.status === SiteVisitStatus.COMPLETED && (
+                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-accent/20 bg-pale/60 p-4">
+                  <p className="text-sm text-body">
+                    Record what you found (facts, condition, works, photos). The landlord
+                    reads it beside your proposal.
+                  </p>
+                  <Link href={`/agent/reports/${listing.id}`} className={PRIMARY_LINK}>
+                    Write your property report
+                  </Link>
+                </div>
+              )}
+              {visitOpen && visit && (
+                <VisitControls
+                  listingId={listing.id}
+                  visitId={visit.id}
+                  canMarkDone={canMarkDone}
+                  canCancel
+                />
+              )}
+              {!visitOpen && !visitDone && !listing.canRequestVisit && (
+                <p className="text-sm text-body" data-testid="visit-shortlist-only">
+                  Visits are for shortlisted agents. Once offers close, the landlord
+                  shortlists up to three agents for a free valuation visit; you can
+                  request yours here if you are one of them.
+                </p>
+              )}
+              {!visitOpen && !visitDone && listing.canRequestVisit && (
+                <div className={visit ? "border-t border-line pt-5" : undefined}>
+                  <RequestVisitForm
+                    listingId={listing.id}
+                    min={toLondonLocalInput(new Date(now.getTime() + 86_400_000))}
+                    max={toLondonLocalInput(new Date(now.getTime() + 30 * 86_400_000))}
+                  />
+                </div>
+              )}
+            </div>
+          </Panel>
+        </TabBody>
+      )}
+
+      {tab === "proposal" && proposalLocked && competitive && (
+        <TabBody>
+          <Panel title="Offers have closed">
+            <p className="text-sm text-body">
+              Offers for this property have closed and the landlord is choosing. If the
+              property comes back to the pool, a new round opens and you can offer then.
+            </p>
+          </Panel>
+        </TabBody>
+      )}
+      {tab === "proposal" && proposalLocked && !competitive && (
+        <TabBody>
+          <Panel title="Send a proposal" tone="attention">
+            <p className="text-sm text-body">
+              Visit the property first. Request a visit on the{" "}
+              <Link
+                href={`${path}?tab=visit`}
+                scroll={false}
+                className="font-semibold text-accent underline"
+              >
+                Site visit
+              </Link>{" "}
+              tab; once the landlord accepts and you&apos;ve marked it as done, you can
+              send your proposal here.
+            </p>
+          </Panel>
+        </TabBody>
+      )}
+
+      {tab === "proposal" && !proposalLocked && (
         <TabBody>
           <Panel
             title={sent ? "Your proposal" : "Send a proposal"}
@@ -294,6 +516,7 @@ export default async function AgentMarketplaceListingPage({
                     listingId={listing.id}
                     defaults={defaults}
                     editing={mine?.status === AgentProposalStatus.SUBMITTED}
+                    competitive={competitive}
                   />
                 </div>
               )}

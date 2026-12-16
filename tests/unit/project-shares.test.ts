@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   formatPpm,
   formatPounds,
+  LEAD_MINIMUM_SHARE_PERCENT,
+  leadMinimumPledge,
   previewPledge,
   sharePpm,
   splitByWeight,
@@ -137,5 +139,42 @@ describe("the Capital Contribution Calculator", () => {
   it("formats pounds without floats", () => {
     expect(formatPounds(b(123_456_789))).toBe("£1,234,567.89");
     expect(formatPounds(b(-500))).toBe("-£5");
+  });
+});
+
+describe("lead-first funding (ADR-088)", () => {
+  it("sets the Lead's anchor at 10% of the capital, rounded up to the penny", () => {
+    expect(LEAD_MINIMUM_SHARE_PERCENT).toBe(10);
+    // £100,000 capital, £1,000 minimum: the anchor is £10,000.
+    expect(leadMinimumPledge(b(10_000_000), b(100_000))).toBe(b(1_000_000));
+    // £100,000.05: 10% is 1,000,000.5 pence, rounded up.
+    expect(leadMinimumPledge(b(10_000_005), b(100))).toBe(b(1_000_001));
+  });
+
+  it("never goes below the project's minimum pledge or above the capital", () => {
+    // £2,000 capital, £1,000 minimum: 10% (£200) is below the minimum.
+    expect(leadMinimumPledge(b(200_000), b(100_000))).toBe(b(100_000));
+    // A minimum above the capital is capped at the capital.
+    expect(leadMinimumPledge(b(50_000), b(80_000))).toBe(b(50_000));
+  });
+
+  it("works with the calculator: below the anchor is refused, the anchor passes", () => {
+    const capital = b(10_000_000);
+    const minimum = leadMinimumPledge(capital, b(100_000));
+    const base = {
+      capital,
+      minimum,
+      pledgedSoFar: b(0),
+      expectedProfit: null,
+      showProjection: false,
+    };
+    expect(previewPledge({ ...base, pledge: b(999_999) })).toEqual({
+      ok: false,
+      reason: "The minimum pledge is £10,000",
+    });
+    expect(previewPledge({ ...base, pledge: b(1_000_000) })).toMatchObject({
+      ok: true,
+      share: "10.0000%",
+    });
   });
 });

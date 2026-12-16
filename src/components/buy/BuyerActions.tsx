@@ -73,7 +73,12 @@ export function BuyerActions({
         setRetryAfterSeconds(apiError.retryAfterSeconds);
         return;
       }
-      setDone(success);
+      // 202: the chat waits for PropLink and the message is held (ADR-096).
+      setDone(
+        res.status === 202
+          ? "Message sent. PropLink opens new chats before they start; we'll email you when the agent can reply."
+          : success,
+      );
       setBody("");
       // The portal lists are server-rendered, so they need a refresh to show it.
       router.refresh();

@@ -183,15 +183,29 @@ test("the Agent publishes; an investor pledges with the calculator (criteria 5 a
   await expect(property).not.toContainText("9 Hidden Lane");
   await expect(investorPage.locator("body")).not.toContainText(`Landlord title ${RUN}`);
 
+  // ADR-088: co-investors wait until the Lead has pledged their anchor.
   await investorPage.goto(`/investor/projects/${projectId}?tab=invest`);
   await investorPage.waitForLoadState("networkidle");
+  await expect(investorPage.getByTestId("waiting-for-lead")).toBeVisible();
+  await expect(investorPage.getByTestId("lead-commitment")).toContainText(
+    "not pledged yet",
+  );
+  // The Lead anchors £10,000 (10% of £100,000), set up directly.
+  await q(
+    `INSERT INTO public.project_pledges (id, "projectId", "investorId", "amountGBP", "idempotencyKey", "updatedAt")
+     VALUES ($1, $2, $3, 1000000, $4, now())`,
+    [randomUUID(), projectId, LEAD_ID, `e2e-lead-${RUN}`],
+  );
+  await investorPage.reload();
+  await investorPage.waitForLoadState("networkidle");
+  await expect(investorPage.getByTestId("lead-commitment")).toContainText("pledged");
   const amount = investorPage.getByLabel("Your pledge (£)");
   const pledge = investorPage.getByRole("button", {
     name: "Pledge (expression of interest)",
   });
   await amount.fill("250000");
   await expect(investorPage.getByTestId("pledge-preview")).toContainText(
-    "Only £100,000 remains unfunded",
+    "Only £90,000 remains unfunded",
   );
   await expect(pledge).toBeDisabled();
   await amount.fill("25000");
@@ -204,7 +218,7 @@ test("the Agent publishes; an investor pledges with the calculator (criteria 5 a
   });
   await expect(investorPage.getByTestId("my-pledge")).toContainText("share 25.0000%");
   await expect(investorPage.getByTestId("funding-progress")).toContainText(
-    "£75,000 remains",
+    "£65,000 remains",
   );
 
   const [row] = await q<{ amount: string }>(

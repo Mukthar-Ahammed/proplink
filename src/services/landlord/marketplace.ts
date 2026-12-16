@@ -26,7 +26,14 @@ import {
   sendProposalAnswerEmail,
   sendProposalQuestionEmail,
 } from "@/services/email/mailer";
+import { competitionForAgent, proposalGate } from "@/services/landlord/agentCompetition";
 import type { LandlordActor, ServiceResult } from "@/services/landlord/listings";
+import {
+  addressUnlockedByVisit,
+  hasCompletedVisit,
+  latestVisit,
+  visibleAccessNotes,
+} from "@/services/landlord/siteVisitAccess";
 import { shouldNotify } from "@/services/notifications/preferences";
 import { createGrantedDownloadLink } from "@/services/uploads/pipeline";
 
@@ -43,6 +50,9 @@ import { createGrantedDownloadLink } from "@/services/uploads/pipeline";
 export type AgentActor = { profileId: string; legacyUserId: string; role: Role };
 
 const bad = (error: string, status = 400) => ({ ok: false as const, error, status });
+
+export const VISIT_FIRST_MESSAGE =
+  "Visit the property before sending a proposal: request a visit, and mark it as done afterwards.";
 
 export const UNVERIFIED_AGENT_MESSAGE =
   "Verify your company (Agent portal → Company) and, if you joined before invitations, confirm your account and wait for PropLink to authorise it, to see Landlord listings and send proposals.";
@@ -137,6 +147,16 @@ export const proposalSchema = z
       .int("Contract period: whole months")
       .min(1, "Contract period: at least 1 month")
       .max(60, "Contract period: at most 60 months"),
+    // Brief v3.0 §4 step 2 (ADR-092): required in a competition round.
+    timelineWeeks: z.preprocess(
+      (value) => (value === "" || value === null ? undefined : value),
+      z.coerce
+        .number()
+        .int("Timeline: whole weeks")
+        .min(1, "Timeline: at least 1 week")
+        .max(260, "Timeline: at most 260 weeks")
+        .optional(),
+    ),
     terms: text(20, 2000, "Proposed terms"),
     pitch: text(20, 1500, "Your pitch"),
   })
@@ -185,11 +205,18 @@ export async function listMarketplace(agent: AgentActor, raw: unknown) {
     mandates: { none: { status: { in: [MandateStatus.OFFERED, MandateStatus.ACTIVE] } } },
     ...(filters.kind ? { propertyKind: filters.kind } : {}),
     ...(filters.outcome ? { desiredOutcome: filters.outcome } : {}),
+    // District-level only: matching on the start of the full postcode would
+    // let an agent guess a listing's exact postcode (OD-36).
     ...(filters.location
       ? {
           OR: [
             { city: { contains: filters.location, mode: "insensitive" } },
-            { postcode: { startsWith: filters.location, mode: "insensitive" } },
+            {
+              postcode: {
+                startsWith: `${postcodeDistrict(filters.location)} `,
+                mode: "insensitive",
+              },
+            },
           ],
         }
       : {}),
@@ -262,6 +289,8 @@ export async function getMarketplaceListing(agent: AgentActor, id: string) {
       requiredWork: true,
       landAreaSqm: true,
       desiredOutcome: true,
+      conditionTags: true,
+      conditionNote: true,
       reviewedAt: true,
       files: {
         where: { kind: LandlordListingFileKind.PHOTO },
@@ -282,11 +311,40 @@ export async function getMarketplaceListing(agent: AgentActor, id: string) {
       ),
     )
   ).flatMap((link) => (link.ok ? [link.url] : []));
-  const { files: _files, proposals, ...rest } = listing;
+  const { files: _files, proposals, addressLine1, postcode, ...rest } = listing;
   void _files;
+  const myProposal = proposals[0] ?? null;
+  const [visit, visited] = await Promise.all([
+    latestVisit(agent.profileId, listing.id),
+    hasCompletedVisit(agent.profileId, listing.id),
+  ]);
+  const grandfathered = Boolean(myProposal?.addressGrandfathered);
+  const competition = await competitionForAgent(agent.profileId, listing.id);
+  const competitive = competition !== null && competition.phase !== "legacy";
+  // OD-36/OD-37: the street and full postcode only once the Landlord accepts
+  // this agent's visit (ADR-084), or when the agent's proposal was already
+  // open when the rule shipped. Mandated agents use the mandate page.
+  const addressVisible =
+    (myProposal?.status === AgentProposalStatus.SUBMITTED && grandfathered) ||
+    addressUnlockedByVisit(visit, myProposal?.status ?? null);
   return {
     ok: true as const,
-    data: { ...rest, photos, myProposal: proposals[0] ?? null },
+    data: {
+      ...rest,
+      addressVisible,
+      addressLine1: addressVisible ? addressLine1 : null,
+      postcode: addressVisible ? postcode : null,
+      district: postcodeDistrict(postcode),
+      photos,
+      myProposal,
+      // OD-39: a proposal needs a completed visit (older proposals excepted).
+      // ADR-092: in a competition round agents offer first, while it is open.
+      canPropose: competitive ? competition.phase === "open" : visited || grandfathered,
+      // ADR-092: visits are for the agents the Landlord shortlisted.
+      canRequestVisit: competitive ? competition.shortlisted : true,
+      competition,
+      myVisit: visit ? { ...visit, accessNotes: visibleAccessNotes(visit) } : null,
+    },
   };
 }
 
@@ -316,21 +374,48 @@ export async function submitProposal(
   });
   if (!listing) return bad("This listing is no longer open to proposals", 404);
 
+  // ADR-092: in a competition round agents offer first (no visit needed) and
+  // only while the window is open. Legacy rounds keep the visit-first rule.
+  const gate = await proposalGate(listingId);
+  if (!gate.ok) return gate;
+  const roundId = gate.mode === "round" ? gate.roundId : null;
+  if (gate.mode === "round") {
+    if (input.timelineWeeks === undefined) {
+      return bad("Timeline: enter the number of weeks");
+    }
+    if (input.feeBasisPoints !== null && input.feeBasisPoints < gate.minFeeBasisPoints) {
+      return bad(`Fee: the minimum is ${gate.minFeeBasisPoints / 100}%`);
+    }
+  }
+
   const fields = {
     valuationGBP: input.valuationGBP,
     feeType: input.feeType,
     feeBasisPoints: input.feeBasisPoints,
     feeGBP: input.feeGBP,
     contractMonths: input.contractMonths,
+    timelineWeeks: input.timelineWeeks ?? null,
+    ...(roundId ? { competitionId: roundId } : {}),
     terms: input.terms,
     pitch: input.pitch,
   };
   const existing = await db.agentProposal.findUnique({
     where: { listingId_agentId: { listingId, agentId: agent.profileId } },
-    select: { id: true, status: true },
+    select: { id: true, status: true, addressGrandfathered: true, competitionId: true },
   });
+  // OD-39: visit first. Proposals already open when the rule shipped are exempt.
+  if (
+    !roundId &&
+    !existing?.addressGrandfathered &&
+    !(await hasCompletedVisit(agent.profileId, listingId))
+  ) {
+    return bad(VISIT_FIRST_MESSAGE, 409);
+  }
+  // A decision stands for the round it was made in; a new round is a fresh start.
+  const decidedEarlierRound = Boolean(roundId) && existing?.competitionId !== roundId;
   if (
     existing &&
+    !decidedEarlierRound &&
     (existing.status === AgentProposalStatus.DECLINED ||
       existing.status === AgentProposalStatus.SELECTED)
   ) {
@@ -350,11 +435,12 @@ export async function submitProposal(
     notify = false;
   } else if (existing) {
     const result = await db.agentProposal.updateMany({
-      where: { id: existing.id, status: AgentProposalStatus.WITHDRAWN },
+      where: { id: existing.id, status: existing.status },
       data: {
         ...fields,
         status: AgentProposalStatus.SUBMITTED,
         withdrawnAt: null,
+        declinedAt: null,
         submittedAt: new Date(),
       },
     });

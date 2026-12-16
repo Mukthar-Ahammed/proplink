@@ -13,6 +13,12 @@ import {
   type DetailTab,
 } from "@/components/portal/Detail";
 import { ActionButton } from "@/components/projects/ActionButton";
+import { SolicitorChoicePanel } from "@/components/projects/SolicitorChoicePanel";
+import { SolicitorRoundPanel } from "@/components/projects/SolicitorRoundPanel";
+import { MessageSolicitorButton } from "@/components/projects/MessageSolicitorButton";
+import { canMessageSolicitor } from "@/services/chat/threads";
+import { solicitorRoundForParty } from "@/services/projects/solicitorCompetition";
+import { solicitorChoiceView } from "@/services/projects/solicitorSelection";
 import { signAgreementAction } from "@/components/projects/agreementActions";
 import { AgreementList } from "@/components/projects/AgreementList";
 import { DecisionPanel } from "@/components/projects/DecisionPanel";
@@ -24,6 +30,8 @@ import { ProjectTermsForm } from "@/components/projects/ProjectTermsForm";
 import { RelistPanel } from "@/components/projects/RelistPanel";
 import { WorksPanel } from "@/components/projects/WorksPanel";
 import { isVerified, PersonName } from "@/components/profiles/PersonName";
+import { AgentLeadRoundPanel } from "@/components/projects/AgentLeadRoundPanel";
+import { leadRoundForAgent } from "@/services/projects/leadCompetition";
 import { Badge } from "@/components/ui/badge";
 import {
   InvestorProjectStatus,
@@ -41,8 +49,11 @@ import { isShortfall, listDecisions } from "@/services/projects/decisions";
 import { listProjectPledges } from "@/services/projects/pledges";
 import { getManagedProject } from "@/services/projects/projects";
 import { retailListingFor } from "@/services/projects/relist";
+import { reportPrefill } from "@/services/landlord/propertyReports";
 import { ledgerView } from "@/services/projects/settlement";
 import { worksView } from "@/services/projects/works";
+import { MyClientAccount } from "@/components/projects/MyClientAccount";
+import { myClientAccount } from "@/services/projects/clientAccount";
 
 import {
   agentProjectChatAction,
@@ -100,16 +111,32 @@ export default async function AgentProjectPage({
   };
   const project = await getManagedProject(agent, id);
   if (!project) notFound();
-  const [pledgeList, agreementList, works, decisions, retail, ledger] = await Promise.all(
-    [
-      listProjectPledges(agent, project.id),
-      listAgreements(agent, project.id),
-      worksView(agent, project.id),
-      listDecisions(project.id),
-      retailListingFor(project.id),
-      ledgerView(agent, project.id),
-    ],
-  );
+  const [
+    pledgeList,
+    agreementList,
+    works,
+    decisions,
+    retail,
+    ledger,
+    solicitorView,
+    leadRound,
+    solicitorRound,
+    solicitorChat,
+  ] = await Promise.all([
+    listProjectPledges(agent, project.id),
+    listAgreements(agent, project.id),
+    worksView(agent, project.id),
+    listDecisions(project.id),
+    retailListingFor(project.id),
+    ledgerView(agent, project.id),
+    solicitorChoiceView(agent, project.id),
+    // ADR-097: Lead Investors compete; nomination only for legacy projects.
+    leadRoundForAgent(agent, project.id),
+    // ADR-099: the Solicitor round, for competition projects.
+    solicitorRoundForParty(agent, project.id),
+    // ADR-100: a one-to-one chat with the project's Solicitor once appointed.
+    canMessageSolicitor(agent, project.id),
+  ]);
   const pledges = pledgeList ?? [];
   const agreements = agreementList ?? [];
   const sellable = ["COMPLETED", "LISTED_FOR_SALE", "SOLD"].includes(project.status);
@@ -122,7 +149,9 @@ export default async function AgentProjectPage({
       nomination.status === LeadNominationStatus.NOMINATED ||
       nomination.status === LeadNominationStatus.ACCEPTED,
   );
-  const canNominate = published && !project.leadInvestorId && !live;
+  const canNominate = published && !project.leadInvestorId && !live && !leadRound;
+  // ADR-102: payments the Solicitor recorded to the Agent.
+  const myAccount = await myClientAccount(agent, project.id);
   const path = `/agent/projects/${project.id}`;
 
   const livePledges = pledges.filter((pledge) => LIVE_PLEDGE.has(pledge.status));
@@ -278,10 +307,25 @@ export default async function AgentProjectPage({
                       />
                       : {NOMINATION[live.status]}
                     </p>
+                  ) : leadRound ? (
+                    <p className="text-sm text-muted">
+                      Lead Investors are sending sealed proposals.
+                    </p>
                   ) : (
                     <p className="text-sm text-muted">Not nominated yet.</p>
                   )}
                 </Panel>
+                {solicitorRound && (
+                  <SolicitorRoundPanel round={solicitorRound} projectId={project.id} />
+                )}
+                {solicitorChat && <MessageSolicitorButton projectId={project.id} />}
+                {solicitorView && (
+                  <SolicitorChoicePanel
+                    view={solicitorView}
+                    projectId={project.id}
+                    path={path}
+                  />
+                )}
               </>
             }
           />
@@ -330,7 +374,7 @@ export default async function AgentProjectPage({
                           <SubscriptionGate
                             triggerLabel="Subscribe to message"
                             triggerTone="secondary"
-                            reason="Chatting with investors needs an active Agent subscription, and PropLink's authorisation for each chat."
+                            reason="Chatting with investors needs an active Agent subscription."
                           >
                             <ActionButton
                               action={agentProjectChatAction}
@@ -362,6 +406,7 @@ export default async function AgentProjectPage({
             }
             side={
               <>
+                {leadRound && <AgentLeadRoundPanel round={leadRound} />}
                 <Panel title="Lead Investor">
                   {project.lead ? (
                     <p className="text-sm text-body" data-testid="project-lead">
@@ -373,8 +418,8 @@ export default async function AgentProjectPage({
                     </p>
                   ) : (
                     <p className="text-sm text-muted">
-                      Not confirmed yet. Co-investor pledges open once PropLink approves
-                      the Lead.
+                      Not confirmed yet. Once PropLink approves the Lead, they pledge
+                      their share first (at least 10%); co-investors then pledge the rest.
                     </p>
                   )}
                 </Panel>
@@ -484,7 +529,16 @@ export default async function AgentProjectPage({
           )}
           {sellable && (
             <Panel title="Retail sale">
-              <RelistPanel projectId={project.id} path={path} listing={retail} />
+              <RelistPanel
+                projectId={project.id}
+                path={path}
+                listing={retail}
+                defaults={
+                  retail
+                    ? null
+                    : await reportPrefill(session.user.authUserId, project.listingId)
+                }
+              />
             </Panel>
           )}
           {ledger && (
@@ -502,6 +556,11 @@ export default async function AgentProjectPage({
               />
             </Panel>
           )}
+          {myAccount && (
+            <Panel title="Client account">
+              <MyClientAccount view={myAccount} />
+            </Panel>
+          )}
         </TabBody>
       )}
 
@@ -515,6 +574,7 @@ export default async function AgentProjectPage({
               action={updateProjectAction}
               hidden={{ projectId: project.id }}
               submitLabel="Save terms"
+              purchaseLocked
               notice={PROJECT_RESPONSIBILITY_NOTICE}
               defaults={{
                 title: project.title,

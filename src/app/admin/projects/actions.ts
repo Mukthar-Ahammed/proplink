@@ -12,7 +12,13 @@ import {
   inviteSolicitor,
   resendSolicitorInvite,
 } from "@/services/projects/solicitors";
-import { announceProjectOpen, decideNomination } from "@/services/projects/lead";
+import { rejectSolicitorChoice } from "@/services/projects/solicitorSelection";
+import {
+  requestFirmNomination,
+  resendFirmNomination,
+  withdrawFirmNomination,
+} from "@/services/projects/solicitorNominations";
+import { decideNomination } from "@/services/projects/lead";
 import { announceProject, publishProject } from "@/services/projects/projects";
 
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "");
@@ -75,12 +81,15 @@ export async function decideNominationAction(
   );
   if (!result.ok) return { kind: "error", message: result.error };
   const projectId = text(formData, "projectId");
-  if (approve) after(() => announceSafely(() => announceProjectOpen(projectId)));
+  // ADR-088: interested investors hear the round is open when the Lead
+  // pledges (investor pledge action), not here.
   revalidatePath("/admin/projects");
   revalidatePath(`/admin/projects/${projectId}`);
   return {
     kind: "done",
-    message: approve ? "Lead confirmed; the project is open for pledges." : "Rejected.",
+    message: approve
+      ? "Lead confirmed. The Lead pledges first; co-investors can then pledge the rest."
+      : "Rejected.",
   };
 }
 
@@ -93,6 +102,16 @@ export async function solicitorAction(
   if (!admin) return { kind: "error", message: "Admin access required" };
   const projectId = text(formData, "projectId");
   const intent = text(formData, "intent");
+  if (intent === "reject-choice") {
+    const rejected = await rejectSolicitorChoice(
+      admin,
+      text(formData, "selectionId"),
+      text(formData, "reason"),
+    );
+    if (!rejected.ok) return { kind: "error", message: rejected.error };
+    revalidatePath(`/admin/projects/${projectId}`);
+    return { kind: "done", message: "Turned down. The Lead Investor has been told." };
+  }
   if (intent === "end") {
     const ended = await endSolicitor(
       admin,
@@ -103,12 +122,47 @@ export async function solicitorAction(
     revalidatePath(`/admin/projects/${projectId}`);
     return { kind: "done", message: "Ended." };
   }
+  // ADR-090: appoint the firm and let it name its own Solicitor.
+  if (intent === "ask-firm" || intent === "reask-firm") {
+    const asked =
+      intent === "ask-firm"
+        ? await requestFirmNomination(admin, projectId, {
+            firmId: text(formData, "firmId"),
+            overrideReason: text(formData, "overrideReason"),
+          })
+        : await resendFirmNomination(admin, text(formData, "nominationId"));
+    if (!asked.ok) return { kind: "error", message: asked.error };
+    revalidatePath(`/admin/projects/${projectId}`);
+    const link = asked.data.devNominationUrl
+      ? ` Development link: ${asked.data.devNominationUrl}`
+      : "";
+    return {
+      kind: "done",
+      message: asked.data.emailed
+        ? `Firm appointed. ${asked.data.sentTo} has been asked to name the Solicitor.${link}`
+        : `Saved, but the email to ${asked.data.sentTo} could not be sent; use Re-send.${link}`,
+    };
+  }
+  if (intent === "withdraw-firm") {
+    const withdrawn = await withdrawFirmNomination(
+      admin,
+      text(formData, "nominationId"),
+      text(formData, "reason"),
+    );
+    if (!withdrawn.ok) return { kind: "error", message: withdrawn.error };
+    revalidatePath(`/admin/projects/${projectId}`);
+    return {
+      kind: "done",
+      message: "Request withdrawn. The firm's link no longer works.",
+    };
+  }
   const result =
     intent === "invite"
       ? await inviteSolicitor(admin, projectId, {
           email: text(formData, "email"),
           name: text(formData, "name"),
-          firm: text(formData, "firm"),
+          firmId: text(formData, "firmId"),
+          overrideReason: text(formData, "overrideReason"),
         })
       : await resendSolicitorInvite(admin, text(formData, "solicitorId"));
   if (!result.ok) return { kind: "error", message: result.error };
@@ -119,7 +173,9 @@ export async function solicitorAction(
   return {
     kind: "done",
     message: result.data.emailed
-      ? `Invitation sent.${link}`
+      ? result.data.instructed
+        ? "Instruction sent: the Solicitor accepts it in their account."
+        : `Invitation sent.${link}`
       : `Saved, but the email could not be sent; use Re-send.${link}`,
   };
 }

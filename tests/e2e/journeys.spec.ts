@@ -96,19 +96,35 @@ test.beforeAll(async () => {
        10000000, 100000, now() + interval '60 days', 15000000, 22000000, $4, now())`,
     [PROJECT_ID, MANDATE_ID, LISTING_ID, agentId, PROJECT_TITLE],
   );
+  // An approved panel firm (ADR-086); firms are never deleted, so each run
+  // adds one with a fresh SRA number.
+  const firmId = randomUUID();
   await q(
-    `INSERT INTO public.project_solicitors (id, "projectId", email, name, firm, "tokenHash", "expiresAt", "invitedBy", "updatedAt")
-     VALUES ($1, $2, $3, 'Sam Journey', 'Lawful & Co LLP', $4, now() + interval '7 days', $5, now())`,
+    `INSERT INTO public.solicitor_firms (id, name, "sraNumber", "createdBy", "updatedAt")
+     VALUES ($1, 'Lawful & Co LLP', $2, $3, now())`,
+    [firmId, String(Date.now()).slice(-8), adminId],
+  );
+  await q(
+    `UPDATE public.solicitor_firms SET status = 'APPROVED', "checkedAt" = now(), "checkedBy" = $2,
+       "checkNote" = 'E2E journey: SRA register checked', "updatedAt" = now()
+     WHERE id = $1`,
+    [firmId, adminId],
+  );
+  await q(
+    `INSERT INTO public.project_solicitors (id, "projectId", email, name, firm, "firmId", "tokenHash", "expiresAt", "invitedBy", "appointedDirectlyReason", "updatedAt")
+     VALUES ($1, $2, $3, 'Sam Journey', 'Lawful & Co LLP', $6, $4, now() + interval '7 days', $5, 'Test fixture: appointed directly', now())`,
     [
       APPOINTMENT_ID,
       PROJECT_ID,
       solicitor.email,
       APPOINTMENT_ID.replace(/-/g, "").padEnd(64, "0"),
       adminId,
+      firmId,
     ],
   );
   await q(
-    `UPDATE public.project_solicitors SET status = 'ACTIVE', "profileId" = $2, "acceptedAt" = now(), "updatedAt" = now()
+    `UPDATE public.project_solicitors SET status = 'ACTIVE', "profileId" = $2, "acceptedAt" = now(),
+       "conflictConfirmedAt" = now(), "updatedAt" = now()
      WHERE id = $1`,
     [APPOINTMENT_ID, solicitor.profileId],
   );
@@ -247,7 +263,12 @@ test("Solicitor: signs in with a second factor and sees only their project", asy
   await page.goto("/portal");
   await expect(page).toHaveURL(/\/solicitor(?:\?|$)/);
   await expect(page.getByText(PROJECT_TITLE).first()).toBeVisible();
-  expect(await checkPages(page, ["/solicitor"])).toEqual([]);
+  // ADR-086 S2: the home lists projects; each opens on its own page.
+  await page.getByRole("link", { name: PROJECT_TITLE }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/solicitor/projects/${PROJECT_ID}$`));
+  expect(
+    await checkPages(page, ["/solicitor", `/solicitor/projects/${PROJECT_ID}`]),
+  ).toEqual([]);
   // Other portals stay closed to a Solicitor.
   const denied = await page.goto("/investor/projects");
   expect(denied?.status()).toBe(403);

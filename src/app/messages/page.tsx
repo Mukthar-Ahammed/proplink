@@ -54,8 +54,7 @@ export default async function MessagesPage() {
         <div>
           <h2 className="text-lg font-semibold text-primary">Pick a conversation</h2>
           <p className="mt-1 max-w-md text-sm text-muted">
-            Choose one from the list. Each chat is one-to-one and about one property. A
-            chat opens once PropLink authorises it (buyer enquiries open straight away).
+            Choose one from the list. Each chat is one-to-one and about one property.
           </p>
         </div>
         <div className="w-full max-w-lg text-left">

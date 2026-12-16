@@ -36,6 +36,10 @@ export type PendingRow = {
   a: string;
   b: string;
   waitingSince: string;
+  /** ADR-096: the message held while the chat waits, if any. */
+  opening: string | null;
+  /** ADR-105: the held message looks like it has a phone number or email. */
+  openingHasContact?: boolean;
 };
 
 /** Bulk authorisation queue: tick chats, then approve or reject. */
@@ -61,6 +65,16 @@ export function PendingQueue({ rows }: { rows: PendingRow[] }) {
               <p className="text-muted">
                 {row.pair}: {row.a} and {row.b} · waiting since {row.waitingSince}
               </p>
+              {row.opening && (
+                <p className="mt-1 border-l-2 border-line pl-2 break-words whitespace-pre-wrap text-body">
+                  First message: {row.opening}
+                </p>
+              )}
+              {row.openingHasContact && (
+                <p className="mt-1 font-medium text-warning">
+                  This message looks like it contains a phone number or an email address.
+                </p>
+              )}
             </div>
           </li>
         ))}

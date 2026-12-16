@@ -9,6 +9,7 @@ import {
   InvestorProjectStatus,
   KycStatus,
   LeadNominationStatus,
+  PledgeState,
   Role,
 } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
@@ -24,6 +25,7 @@ import {
 } from "@/services/landlord/marketplace";
 import { deliverOnce } from "@/services/notifications/deliveries";
 import { bad, databaseRule, PROJECT_PATH, type Actor } from "@/services/projects/common";
+import { isLeadStage } from "@/services/projects/leadCompetition";
 
 /**
  * Lead Investor assignment (Phase 4 Task 2, ADR-044; OD-13 default): the
@@ -89,6 +91,15 @@ export async function nominateLead(
   if (!project) return bad("Project not found", 404);
   if (project.status !== InvestorProjectStatus.PUBLISHED || project.leadInvestorId) {
     return bad("This project already has its Lead or is no longer raising", 409);
+  }
+  // ADR-097 (Brief v3.0 §4 step 7): Lead Investors now compete with sealed
+  // proposals. Nomination is retired for every project without one already
+  // in progress.
+  if (await isLeadStage(projectId)) {
+    return bad(
+      "Lead Investors now send sealed proposals for this project; nomination is retired",
+      409,
+    );
   }
   const interest = await db.projectInterest.findFirst({
     where: { projectId, investorId, withdrawnAt: null },
@@ -354,8 +365,9 @@ export async function decideNomination(
 }
 
 /**
- * Once the Lead is confirmed, investors who expressed interest hear the
- * project is open for pledges (once each).
+ * ADR-088: co-investors can pledge only once the Lead has. When the Lead's
+ * pledge is made, investors who expressed interest (and the Agent) hear the
+ * project is open for co-investor pledges, once per Lead pledge.
  */
 export async function announceProjectOpen(projectId: string) {
   const project = await db.investorProject.findFirst({
@@ -363,24 +375,100 @@ export async function announceProjectOpen(projectId: string) {
     select: {
       id: true,
       title: true,
+      agentId: true,
       leadInvestorId: true,
       interests: { where: { withdrawnAt: null }, select: { investorId: true } },
     },
   });
-  if (!project) return 0;
+  if (!project?.leadInvestorId) return 0;
+  const leadPledge = await db.projectPledge.findFirst({
+    where: {
+      projectId,
+      investorId: project.leadInvestorId,
+      status: { in: [PledgeState.PLEDGED, PledgeState.BINDING] },
+    },
+    select: { id: true },
+  });
+  if (!leadPledge) return 0;
+  await deliverOnce({
+    profileId: project.agentId,
+    eventKey: "project.update",
+    dedupeKey: `project:${project.id}:lead-committed:${leadPledge.id}`,
+    send: (to) =>
+      sendProjectEmail({
+        to,
+        notice: "lead_committed",
+        projectTitle: project.title,
+        path: PROJECT_PATH.agent(project.id),
+      }),
+  });
   let sent = 0;
   for (const { investorId } of project.interests) {
     if (investorId === project.leadInvestorId) continue;
     const outcome = await deliverOnce({
       profileId: investorId,
       eventKey: "project.update",
-      dedupeKey: `project:${project.id}:open`,
+      dedupeKey: `project:${project.id}:lead-committed:${leadPledge.id}`,
       send: (to) =>
         sendProjectEmail({
           to,
           notice: "project_open",
           projectTitle: project.title,
           path: PROJECT_PATH.investor(project.id),
+        }),
+    });
+    if (outcome === "sent") sent += 1;
+  }
+  return sent;
+}
+
+/**
+ * ADR-088: the Lead cancelled their (unsigned) pledge. Co-investors with a
+ * live pledge and the Agent hear that new co-investor pledges are paused
+ * until the Lead pledges again; existing pledges stay.
+ */
+export async function announceLeadWithdrew(pledgeId: string) {
+  if (!z.uuid().safeParse(pledgeId).success) return 0;
+  const cancelled = await db.projectPledge.findFirst({
+    where: { id: pledgeId, status: PledgeState.CANCELLED },
+    select: { projectId: true, investorId: true },
+  });
+  if (!cancelled) return 0;
+  const project = await db.investorProject.findFirst({
+    where: { id: cancelled.projectId, leadInvestorId: cancelled.investorId },
+    select: {
+      id: true,
+      title: true,
+      agentId: true,
+      leadInvestorId: true,
+      pledges: {
+        where: { status: { in: [PledgeState.PLEDGED, PledgeState.BINDING] } },
+        select: { investorId: true },
+      },
+    },
+  });
+  if (!project) return 0;
+  const recipients = [
+    { profileId: project.agentId, path: PROJECT_PATH.agent(project.id) },
+    ...project.pledges
+      .filter((pledge) => pledge.investorId !== project.leadInvestorId)
+      .map((pledge) => ({
+        profileId: pledge.investorId,
+        path: PROJECT_PATH.investor(project.id),
+      })),
+  ];
+  let sent = 0;
+  for (const { profileId, path } of recipients) {
+    const outcome = await deliverOnce({
+      profileId,
+      eventKey: "project.update",
+      dedupeKey: `project:${project.id}:lead-withdrew:${pledgeId}`,
+      send: (to) =>
+        sendProjectEmail({
+          to,
+          notice: "lead_pledge_withdrawn",
+          projectTitle: project.title,
+          path,
         }),
     });
     if (outcome === "sent") sent += 1;

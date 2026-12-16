@@ -189,6 +189,8 @@ describe("PHASE 3 — Investor Subtype Onboarding & Entry UI", () => {
         { href: "/investor/kyc", label: "Identity & Verification" },
         // No Billing tab: subscribing starts from the chat prompts and popup.
         { href: "/account/reviews", label: "Reviews" },
+        // V3-7 (ADR-108): own automatic results and appeals.
+        { href: "/account/results", label: "Your results" },
         { href: "/investor/profile", label: "My profile" },
         { href: "/account/notifications", label: "Notifications" },
       ]);
@@ -208,20 +210,14 @@ describe("PHASE 3 — Investor Subtype Onboarding & Entry UI", () => {
       }
     });
 
-    it("shows the Flipper workspace to FLIPPER and BOTH only when the flag is on", () => {
-      expect(
-        getInvestorNav(InvestorType.FLIPPER, true).some(
-          (n) => n.href === "/investor/flip",
-        ),
-      ).toBe(true);
-      expect(
-        getInvestorNav(InvestorType.BOTH, true).some((n) => n.href === "/investor/flip"),
-      ).toBe(true);
-      expect(
-        getInvestorNav(InvestorType.SYNDICATE, true).some(
-          (n) => n.href === "/investor/flip",
-        ),
-      ).toBe(false);
+    it("never shows the retired Flipper workspace (ADR-094)", () => {
+      for (const type of [
+        InvestorType.FLIPPER,
+        InvestorType.BOTH,
+        InvestorType.SYNDICATE,
+      ]) {
+        expect(getInvestorNav(type).some((n) => n.href === "/investor/flip")).toBe(false);
+      }
     });
   });
 });

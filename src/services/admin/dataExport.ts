@@ -175,6 +175,9 @@ async function gather(subjectId: string) {
     viewings,
     enquiries,
     savedSearches,
+    siteVisits,
+    propertyReports,
+    solicitorChoices,
   ] = await Promise.all([
     db.notificationPreference.findMany({ where: { profileId: subjectId } }),
     db.chatThreadMessage.findMany({
@@ -215,6 +218,62 @@ async function gather(subjectId: string) {
           select: { name: true, paramsJson: true, alertsEnabled: true },
         })
       : [],
+    // ADR-084: site visits the member asked for (Agent) or answered (Landlord),
+    // with only the text they wrote themselves.
+    profile.role === Role.AGENT
+      ? db.siteVisit.findMany({
+          where: { agentId: subjectId },
+          select: {
+            listingId: true,
+            status: true,
+            proposedSlots: true,
+            confirmedSlot: true,
+            agentMessage: true,
+            createdAt: true,
+          },
+        })
+      : profile.role === Role.LANDLORD
+        ? db.siteVisit.findMany({
+            where: { listing: { ownerId: subjectId } },
+            select: {
+              listingId: true,
+              status: true,
+              confirmedSlot: true,
+              accessNotes: true,
+              disputeReason: true,
+              createdAt: true,
+            },
+          })
+        : Promise.resolve([]),
+    // ADR-085: an Agent's own property reports (working copy).
+    profile.role === Role.AGENT
+      ? db.agentPropertyReport.findMany({
+          where: { agentId: subjectId },
+          select: {
+            listingId: true,
+            title: true,
+            description: true,
+            version: true,
+            submittedAt: true,
+            updatedAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    // ADR-086 S3: firm choices made (with the declaration) or answered.
+    db.solicitorSelection.findMany({
+      where: { OR: [{ proposedBy: subjectId }, { agentRespondedBy: subjectId }] },
+      select: {
+        projectId: true,
+        status: true,
+        leadHasLink: true,
+        leadLinkNote: true,
+        note: true,
+        agentResponse: true,
+        agentNote: true,
+        createdAt: true,
+        firm: { select: { name: true } },
+      },
+    }),
   ]);
   return {
     generatedAt: new Date().toISOString(),
@@ -229,6 +288,9 @@ async function gather(subjectId: string) {
     viewings,
     enquiries,
     savedSearches,
+    siteVisits,
+    propertyReports,
+    solicitorChoices,
   };
 }
 

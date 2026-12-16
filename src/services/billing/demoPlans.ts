@@ -18,6 +18,7 @@ export const DEMO_PRICES: Record<
   AGENT: { MONTH: 4900, YEAR: 49000 },
   LEAD_INVESTOR: { MONTH: 2900, YEAR: 29000 },
   CO_INVESTOR: { MONTH: 1900, YEAR: 19000 },
+  SOLICITOR: { MONTH: 3900, YEAR: 39000 },
 };
 
 const AUDIENCES = Object.keys(DEMO_PRICES) as SubscriptionAudience[];

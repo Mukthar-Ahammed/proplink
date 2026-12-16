@@ -1,6 +1,8 @@
 # ADR-045: Pledges and the Capital Contribution Calculator
 
-- **Status:** Accepted (2026-11-18)
+- **Status:** Accepted (2026-11-18). **Amended by ADR-088 (2026-11-27):** the
+  Lead Investor pledges first (at least 10% of the capital); co-investors
+  pledge the rest only while the Lead has a live pledge.
 - **Phase:** 4, Task 4 · **Business sources:** TRD INV-3, acceptance
   criterion 8 (pledge auto-calculates share; over-subscription blocked);
   Q16-Q18; constraint 1 (no investment money in the app) and constraint 2

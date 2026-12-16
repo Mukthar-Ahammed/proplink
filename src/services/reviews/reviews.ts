@@ -9,6 +9,7 @@ import {
   InvestorProjectStatus,
   MandateStatus,
   PledgeState,
+  ProjectSolicitorStatus,
   CasePriority,
   CaseSubjectType,
   ReviewContext,
@@ -20,14 +21,15 @@ import { writeAudit } from "@/services/admin/audit";
 import { openOrJoinCase } from "@/services/admin/cases";
 import { sanitizeAnnouncementText } from "@/services/announcements/announcements";
 import { bad, databaseRule, type Actor } from "@/services/projects/common";
+import { coInvestorAlias } from "@/services/projects/community";
+import { assessReview } from "@/services/reviews/assist";
 
 /**
  * Reviews and ratings (Phase 5 Task 4, ADR-054; TRD RV-1 to RV-4, acceptance
  * criterion 7, OD-17 default pairs). A review exists only for a completed,
  * qualifying interaction:
  *   Landlord → Agent on a closed mandate;
- *   Co-Investor (binding pledge) → Lead Investor or Agent on a sold project;
- *   Lead Investor → Agent on a sold project;
+ *   every project pair on a sold project (ADR-104, see projectOpportunities);
  *   Buyer → Agent after a completed purchase.
  * The database trigger `proplink_review_guard` is the final word on the pair;
  * this service lists what the signed-in person may review and turns database
@@ -76,7 +78,7 @@ export type ReviewOpportunity = {
   contextId: string;
   subjectId: string;
   subjectName: string;
-  subjectRole: "Agent" | "Lead Investor";
+  subjectRole: "Agent" | "Lead Investor" | "Co-Investor" | "Solicitor";
   label: string;
 };
 
@@ -88,6 +90,129 @@ function firstIssue(error: z.ZodError): string {
  * Every interaction the actor may review and has not reviewed yet. Mirrors
  * `proplink_review_eligible`; the trigger still decides on submit.
  */
+/**
+ * ADR-104 (Brief §10): every pair on a sold project. Mirrors the database's
+ * `proplink_review_eligible`:
+ *   Agent → Lead, Co-Investors, Solicitor; Lead → Agent, Solicitor;
+ *   Co-Investor → Agent, Lead, Solicitor; Solicitor → Agent, Lead, Co-Investors.
+ * Names follow the privacy rules: investors see "Lead Investor" (never the
+ * name) and Co-Investors appear by their per-project alias (ADR-079) to
+ * everyone but the Solicitor, who knows the parties.
+ */
+async function projectOpportunities(actor: Actor): Promise<ReviewOpportunity[]> {
+  const served = { in: [ProjectSolicitorStatus.ACTIVE, ProjectSolicitorStatus.CLOSED] };
+  const projects = await db.investorProject.findMany({
+    where: {
+      status: InvestorProjectStatus.SOLD,
+      OR: [
+        { agentId: actor.profileId },
+        { leadInvestorId: actor.profileId },
+        { pledges: { some: { investorId: actor.profileId, status: PledgeState.BINDING } } },
+        { solicitors: { some: { profileId: actor.profileId, status: served } } },
+      ],
+    },
+    select: {
+      id: true,
+      title: true,
+      agentId: true,
+      leadInvestorId: true,
+      agent: { select: { name: true } },
+      lead: { select: { name: true } },
+      pledges: {
+        where: { status: PledgeState.BINDING },
+        select: { investorId: true, investor: { select: { name: true } } },
+      },
+      solicitors: {
+        where: { status: served, profileId: { not: null } },
+        select: { profileId: true, profile: { select: { name: true } } },
+      },
+    },
+    orderBy: { statusChangedAt: "desc" },
+    take: 100,
+  });
+  const found: ReviewOpportunity[] = [];
+  for (const p of projects) {
+    const me = actor.profileId;
+    const isAgent = p.agentId === me;
+    const isLead = p.leadInvestorId === me;
+    const coIds = [
+      ...new Set(
+        p.pledges.map((pl) => pl.investorId).filter((id) => id !== p.leadInvestorId),
+      ),
+    ];
+    const isCo = !isLead && coIds.includes(me);
+    const solicitors = p.solicitors.flatMap((row) =>
+      row.profileId ? [{ id: row.profileId, name: row.profile?.name ?? null }] : [],
+    );
+    const isSolicitor = solicitors.some((row) => row.id === me);
+    const label = `Project: ${p.title}`;
+    const add = (
+      subjectId: string,
+      subjectName: string,
+      subjectRole: ReviewOpportunity["subjectRole"],
+    ) => {
+      if (subjectId === me) return;
+      found.push({
+        contextType: ReviewContext.PROJECT,
+        contextId: p.id,
+        subjectId,
+        subjectName,
+        subjectRole,
+        label,
+      });
+    };
+    const addAgent = () => add(p.agentId, p.agent.name ?? "Agent", "Agent");
+    const addLead = (named: boolean) => {
+      if (!p.leadInvestorId) return;
+      add(
+        p.leadInvestorId,
+        named ? (p.lead?.name ?? "Lead Investor") : "Lead Investor",
+        "Lead Investor",
+      );
+    };
+    const addSolicitors = () => {
+      for (const row of solicitors) add(row.id, row.name ?? "Solicitor", "Solicitor");
+    };
+    const addCos = (named: boolean) => {
+      for (const id of coIds) {
+        const name = p.pledges.find((pl) => pl.investorId === id)?.investor.name;
+        add(
+          id,
+          named ? (name ?? "Co-Investor") : coInvestorAlias(p.id, id),
+          "Co-Investor",
+        );
+      }
+    };
+    if (isAgent) {
+      addLead(true);
+      addCos(false);
+      addSolicitors();
+    }
+    if (isLead) {
+      addAgent();
+      addSolicitors();
+    }
+    if (isCo) {
+      addAgent();
+      addLead(false);
+      addSolicitors();
+    }
+    if (isSolicitor) {
+      addAgent();
+      addLead(true);
+      addCos(true);
+    }
+  }
+  // One entry per subject per project, even when the viewer holds two roles.
+  const seen = new Set<string>();
+  return found.filter((row) => {
+    const key = `${row.contextId}:${row.subjectId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export async function reviewOpportunities(actor: Actor): Promise<ReviewOpportunity[]> {
   const found: ReviewOpportunity[] = [];
   const name = (value: string | null | undefined, fallback: string) => value ?? fallback;
@@ -115,50 +240,12 @@ export async function reviewOpportunities(actor: Actor): Promise<ReviewOpportuni
     }
   }
 
-  if (actor.role === Role.INVESTOR) {
-    const projects = await db.investorProject.findMany({
-      where: {
-        status: InvestorProjectStatus.SOLD,
-        OR: [
-          { leadInvestorId: actor.profileId },
-          {
-            pledges: {
-              some: { investorId: actor.profileId, status: PledgeState.BINDING },
-            },
-          },
-        ],
-      },
-      select: {
-        id: true,
-        title: true,
-        agentId: true,
-        leadInvestorId: true,
-        agent: { select: { name: true } },
-        lead: { select: { name: true } },
-      },
-      orderBy: { statusChangedAt: "desc" },
-    });
-    for (const p of projects) {
-      const label = `Project: ${p.title}`;
-      found.push({
-        contextType: ReviewContext.PROJECT,
-        contextId: p.id,
-        subjectId: p.agentId,
-        subjectName: name(p.agent.name, "Agent"),
-        subjectRole: "Agent",
-        label,
-      });
-      if (p.leadInvestorId && p.leadInvestorId !== actor.profileId) {
-        found.push({
-          contextType: ReviewContext.PROJECT,
-          contextId: p.id,
-          subjectId: p.leadInvestorId,
-          subjectName: name(p.lead?.name, "Lead Investor"),
-          subjectRole: "Lead Investor",
-          label,
-        });
-      }
-    }
+  if (
+    actor.role === Role.INVESTOR ||
+    actor.role === Role.AGENT ||
+    actor.role === Role.SOLICITOR
+  ) {
+    found.push(...(await projectOpportunities(actor)));
   }
 
   if (actor.role === Role.BUYER) {
@@ -246,6 +333,8 @@ export async function submitReview(
     entityId: id,
     meta: { contextType: parsed.data.contextType, contextId: parsed.data.contextId },
   });
+  // ADR-104: advice for the moderating Admin; never blocks the review.
+  await assessReview(id).catch(() => "unavailable");
   return { ok: true, data: { id } };
 }
 
@@ -422,14 +511,24 @@ const REVIEW_SELECT = {
   },
 } as const;
 
+/** ADR-104: the AI assistant's advice, shown to the moderating Admin only. */
+const AI_SELECT = {
+  aiSummary: true,
+  aiAbuse: true,
+  aiSuggestedRating: true,
+  aiReason: true,
+  aiCheckedAt: true,
+} as const;
+
 /** Admin queue: reviews awaiting a decision and open reports. */
 export async function moderationQueue(admin: Actor) {
   if (admin.role !== Role.ADMIN) return { pending: [], reports: [] };
   const [pending, reports] = await Promise.all([
     db.review.findMany({
       where: { status: ReviewStatus.PENDING },
-      select: REVIEW_SELECT,
-      orderBy: { createdAt: "asc" },
+      select: { ...REVIEW_SELECT, ...AI_SELECT },
+      // Abuse flagged by the assistant first, then oldest first.
+      orderBy: [{ aiAbuse: { sort: "desc", nulls: "last" } }, { createdAt: "asc" }],
       take: 100,
     }),
     db.reviewReport.findMany({

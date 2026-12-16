@@ -1022,6 +1022,360 @@ ecosystem marquee were removed (ADR-071).
 Earlier palettes and decisions (navy, then ink + terracotta with a petrol band —
 ADR-009/012/014) are superseded; their ADRs remain as history.
 
+## Agent property reports (ADR-085)
+
+- **Tables** (migration `20261126020000`, server-only):
+  - `agent_property_reports`: the working copy, one per Agent per
+    listing. Facts, works range, private valuation, all money in pence.
+  - `agent_report_conditions`: 9 areas, each rated GOOD / FAIR / POOR /
+    URGENT.
+  - `agent_report_files`: photos, floor plans, EPC and documents, with one
+    cover.
+  - `agent_property_report_versions`: append-only JSON snapshots, one per
+    submission.
+- **Guards:** a report needs a COMPLETED visit or an offered or active
+  mandate. Files are the Agent's own clean uploads. Versions can't be
+  changed.
+- **Service** `src/services/landlord/propertyReports.ts`:
+  - Agent: save, attach and update files, write the description (AI
+    `report_assistant` or a template), submit (checklist, snapshot,
+    `report.submitted` email).
+  - `report_action` rate limit, 30 a minute.
+  - No street or full postcode in any report text.
+  - Readers: `listReportsForOwner` (with valuation), `investorReportView`
+    (no valuation; documents after KYC), `reportPrefill`.
+- **Pages:**
+  - `/agent/reports/[listingId]`: the editor.
+  - The Landlord's `?tab=reports`.
+  - The investor project Property tab leads with the report, via
+    `src/components/listings/PropertyReportView.tsx`.
+  - The publish and list-for-sale forms are pre-filled from the report.
+- **Uploads:** `stripImageMetadata` removes EXIF/XMP/IPTC, PNG text and
+  WebP metadata before storing (JPEG keeps orientation). A malformed image
+  is refused.
+
+## Solicitor membership (ADR-095)
+
+- **Migration** `20261214010000_solicitor_membership` (server-only tables,
+  RLS on, REVOKE ALL): `solicitor_applications`,
+  `solicitor_application_documents`, `solicitor_fee_schedules` and their
+  items; `SubscriptionAudience.SOLICITOR`; sign-up intents admit SOLICITOR.
+- **Service** `src/services/solicitorMembership/membership.ts`: application,
+  documents (attached by uploaded file id), fee schedule versions, Admin
+  decisions (approval links or adds the panel firm), `isApprovedSolicitor`
+  (also true for Solicitors appointed before ADR-095), `publishedFeeSchedule`.
+- **Pages:** `/register` (Solicitor option), `/solicitor/application`,
+  `/admin/solicitor-applications` (solicitor management permission).
+- Checkout for the Solicitor plan is refused until approved.
+- **Support chat** (`20261214020000_solicitor_support_chat`):
+  `solicitor_support_messages`, one conversation per application with the
+  PropLink team, text only, never edited; service `supportChat.ts`.
+- **Profile:** `solicitorPublicCard` feeds the firm and fixed-fee sections of
+  `/u/[publicId]` once approved (never documents, personal SRA number,
+  office or insurance figures).
+
+## Chat authorisation (ADR-096)
+
+- New threads start PENDING (`awaitingAdmin()` in
+  `src/services/chat/threads.ts`) and wait in `/admin/chats`; open threads
+  stay open; a reopened thread skips the queue only if the last decision was
+  an approval (`reopenState`).
+- `chat_threads.openingMessage` / `openingFrom`
+  (`20261214030000_chat_admin_authorisation`): one message held while
+  pending (`holdOpeningMessage`), delivered as the first message on
+  approval, cleared on refusal; allowed only while PENDING (check).
+
+## Lead Investor competition (ADR-097)
+
+- **Migration** `20261214040000_lead_competition`: `lead_competitions`
+  (OPEN → CHECKING_FUNDS → OFFERING → DECIDED, or FAILED; one live round per
+  project) and `lead_proposals` (one per Lead per round; proof-of-funds
+  status; SUBMITTED → OFFERED → CONFIRMED / DECLINED / LAPSED, or WITHDRAWN /
+  EXCLUDED). Guard triggers enforce eligibility, sealing after close, Admin-only
+  proof checks and the allowed transitions; no deletes; RLS on, REVOKE ALL.
+  `proplink_investor_project_guard` also accepts a Lead from a CONFIRMED proposal.
+- **Service** `src/services/projects/leadCompetition.ts`: `currentLeadRound`
+  (lazy, guarded steps), `advanceLeadCompetitions` (job
+  `/api/jobs/lead-competitions`, hourly), `submitLeadProposal`,
+  `withdrawLeadProposal`, `confirmLead`, `declineLead`, `decideProof`,
+  `proofLinkForAdmin`, `overrideLeadWinner`; views per role
+  (`leadRoundForInvestor`, `leadRoundForAgent`, `liveLeadRoundsForAdmin`).
+- **Visibility:** `isLeadStage` / `leadStageWhere` (PUBLISHED, no Lead, never
+  nominated). `listInvestorProjects(raw, viewerProfileId)` and
+  `getInvestorProject` show those projects only to eligible Leads, without the
+  Landlord's name or street.
+- **Screens:** the Investor project page (`LeadCompetitionPanel`,
+  `LeadProposalForm`), the Investor projects page (`LeadLists`), the Agent
+  project page (`AgentLeadRoundPanel`), and `/admin/lead-competitions` (VERIFICATION; override and
+  appeals via `src/app/admin/projects/lead-competition/actions.ts`,
+  PROJECT_OVERSIGHT). Admin dashboard queue "Proof of funds".
+
+## Solicitor competition (ADR-099)
+
+- **Service:** `src/services/projects/solicitorCompetition.ts`. Stage
+  (`isSolicitorStage`), eligibility (`solicitorEligibility`: approved member
+  and firm, Solicitor subscription, region, work type), lazy round
+  (`currentSolicitorRound`), bids (`submitSolicitorBid`,
+  `withdrawSolicitorBid`), conflict (`raiseSolicitorConflict`), Admin
+  (`appointSolicitorWinner`, `excludeSolicitorWinner`,
+  `overrideSolicitorWinner`), views and the job
+  `advanceSolicitorCompetitions`. Pure `solicitorEntriesFor` builds the
+  scoring entries (fee = fee + disbursements; tie-break = last appointment).
+- **Tables** (migration 20261215010000): `solicitor_competitions` (one live
+  round per project) and `solicitor_bids` (one per Solicitor per round).
+  Guards: bids only in the window, figures frozen after close, one conflict by
+  the Lead or Agent, guarded status moves, no deletes; RLS on, no client
+  access. `proplink_project_solicitor_guard` also accepts an instruction that
+  follows the round's winner.
+- **Wiring:** `confirmLead` opens the round; `proposeSolicitorFirm` refuses and
+  `solicitorChoiceView` returns null on competition projects. Appointment
+  goes through `inviteSolicitor(..., { competition: { follows } })`.
+- **UI:** Solicitor dashboard (`SolicitorBids`), Lead and Agent project pages
+  (`SolicitorRoundPanel`, conflict action), `/admin/solicitors/competitions`
+  (SOLICITOR_MANAGEMENT; override needs PROJECT_OVERSIGHT), dashboard queue
+  "Solicitors to appoint". Job `/api/jobs/solicitor-competitions` hourly at :55.
+
+## Solicitor chats and the closed workspace (ADR-100)
+
+- **Chats:** pair type `SOLICITOR_PARTY` (PROJECT context; A = the project's
+  ACTIVE Solicitor, B = a party). `ensureSolicitorThread`,
+  `solicitorChatParties` and `canMessageSolicitor` in
+  `src/services/chat/threads.ts`; `threadAccess` makes them read-only for both
+  sides once closed or once the workspace or project closes. The database
+  guard `proplink_chat_thread_guard` and `chat_threads_pair_matrix` enforce the
+  pair (migration 20261215030000). UI: `MessageSolicitorButton` on the
+  Landlord, Agent and Investor project pages; a people list on the Solicitor
+  workspace.
+- **Closed workspace:** `solicitorWorkspace(viewer, projectId)` in
+  `solicitorAccess.ts` returns ACTIVE, READ_ONLY (appointment closed) or null.
+  Read paths (`projectRelation(..., { read: true })` in works and ledger
+  views and statements, `listAgreements`, `listProjectPledges`,
+  `getSolicitorProject`) accept READ_ONLY; every write still needs
+  `isProjectSolicitor` (ACTIVE). `WorksPanel` and `LedgerPanel` take `readOnly`.
+- **Fee layer 2:** `AgreementView.solicitorFee`, the appointed bid's figures.
+
+## Agreement types and the Agent's pay (ADR-101)
+
+- **Migration** `20261215040000_agreement_kinds_agent_fee`: enum
+  `AgreementKind`; `project_agreements.kind`, `agentSalesFeeBasisPoints`,
+  `agentSalesFeeGBP` (one at most, PROJECT only, frozen after DRAFT); one
+  SENT agreement per (project, kind); `proplink_agreement_guard` checks pair
+  composition and keeps the 100% share rule for PROJECT;
+  `project_sales.agentFeeGBP`, trigger `proplink_project_sale_agent_fee`
+  holds it to the signed agreement.
+- **Service:** `prepareAgreement` builds parties per kind, defaulting the fee
+  from the project's mandate; `signedShares` reads PROJECT only;
+  `agentSalesFeeFor` (pure, `platformFee.ts`) is used by `recordSale`.
+- **UI:** kind select and fee inputs in `PrepareAgreementForm`; kind and fee
+  in `AgreementList`; fee line in `LedgerPanel` and statements.
+
+## Client-account view and Solicitor dashboard (ADR-102)
+
+- **Migration** `20261215050000_client_account` (server-only, RLS on, REVOKE
+  ALL): `project_source_of_funds_checks` (append-only) and
+  `project_client_payments` (void once, never edited); guards require the
+  project's ACTIVE Solicitor and a payee who is a party of the project.
+- **Service** `src/services/projects/clientAccount.ts`:
+  `recordSourceOfFundsCheck`, `recordClientPayment`, `voidClientPayment`,
+  `clientAccountView` (Solicitor incl. read-only, Admin), `myClientAccount`
+  (a party's own lines), `clientPayees`.
+- `src/services/projects/solicitorDashboard.ts`: per-project cards for
+  `/solicitor` (KYC, signatures, held funds, settlement stage, corrections,
+  unread Solicitor chats).
+- **UI:** `ClientAccountPanel` on the Solicitor workspace,
+  `MyClientAccount` on the Investor, Agent and Landlord project pages,
+  `ProjectCards` on the Solicitor home.
+
+## Co-Investor competition (ADR-103)
+
+- **Migration** `20261216000000_co_investor_offers` (server-only, RLS on,
+  REVOKE ALL): `co_investor_rounds` (one live per project) and
+  `co_investor_offers` (sealed; status SUBMITTED → WITHDRAWN while open,
+  → ACCEPTED/NOT_CHOSEN once the round is decided, → EXCLUDED by Admin).
+  `proplink_project_pledge_guard` now refuses a non-Lead pledge on a
+  competition-Lead project unless an ACCEPTED offer points at it with the
+  same amount.
+- **Service** `src/services/projects/coInvestorCompetition.ts`:
+  `currentCoInvestorRound` (opens, extends, fails or decides lazily),
+  `advanceCoInvestorRounds` (job), `submitCoInvestorOffer`,
+  `withdrawCoInvestorOffer`, `excludeCoInvestorOffer` (PROJECT_OVERSIGHT),
+  `decideCoInvestorProof` (VERIFICATION), `coInvestorRoundForInvestor`.
+  Ranking uses `runCompetition("CO_INVESTOR")`; `fillTopDown` is pure.
+- **Job** `/api/jobs/co-investor-rounds` (cron `50 * * * *`).
+- **UI**: `CoInvestorRoundPanel` / `CoInvestorOfferForm` on the investor
+  project page (invest tab); Admin `/admin/co-investor-rounds`.
+
+## Reputation: reviews, complaints, badges, leaderboards (ADR-104)
+
+- **Migration** `20261217000000_reputation` (additive; new tables
+  server-only, RLS on, REVOKE ALL): `cases.outcome` (UPHELD / NOT_UPHELD,
+  member cases only); five AI columns on `reviews` (written once);
+  `review_appeals` (one per review, decided once by REVIEW_MODERATION);
+  `member_badges` (no deletes or edits; one live badge per kind, level and
+  board). `proplink_review_eligible` now holds the full project pair matrix;
+  `proplink_review_guard` allows REJECTED → PUBLISHED only after an upheld
+  appeal by the author.
+- **Services**
+  - `src/services/reviews/`: `reviews.ts` (`reviewOpportunities`,
+    `submitReview`, moderation), `assist.ts` (`assessReview`, AI advice
+    through `getAiProvider`, budgeted, best effort), `appeals.ts`
+    (`fileReviewAppeal`, `decideReviewAppeal`), `requests.ts`
+    (`requestProjectReviews`, called when the sale is confirmed).
+  - `src/services/reputation/`: `complaints.ts` (`penalisedProfiles`,
+    `applyPenalties`, used by all four competitions before scoring),
+    `standingRules.ts` (pure: `planBadges`, `rankBoard`), `standing.ts`
+    (`reconcileBadges`, `monthlyLeaderboard`, `badgesFor`, `achievementsFor`,
+    `isFeatured`), `returns.ts` (`coInvestorReturns`).
+  - `src/services/admin/cases.ts`: `resolveCase` takes the outcome;
+    reopening clears it.
+- **Settings** (`settingsSchema.ts`): `badges.fastFinisherMinProjects`,
+  `badges.monthlyTopPlaces`, `complaints.penaltyDays`,
+  `perks.earlyNoticeHours`, `perks.featuredProfiles`.
+- **Job** `/api/jobs/badges` (cron `20 3 * * *`).
+- **UI**: `/account/reviews` (write, appeal), `/admin/reviews` (AI advice,
+  appeals queue), outcome on `/admin/cases/[id]`, public `/leaderboards`,
+  `AchievementsPanel` on every role home, `ReturnsPanel` for investors,
+  `BadgeList` and "Featured" on `/agents/[id]` and `/u/[publicId]`.
+
+## Booked calls, contact details, AI drafting, web push (ADR-105 to ADR-107)
+
+Brief v3.0 §9, phase V3-6. Migrations 20261218000000 (calls, contact
+flags), 20261219000000 (agreement drafts), 20261220000000 (push).
+
+- **Calls** live inside a chat thread (`chat_calls`), so chat access rules
+  decide who may call whom.
+  - `src/services/calls/callRules.ts` (pure): join window 5 minutes before
+    to 15 after, notice, durations, UTC month, tier, phases.
+  - `src/services/calls/calls.ts`: request, propose, accept, decline or
+    cancel, join (window, open chat and allowance checked when the link is
+    issued), decision, summary posted to the chat.
+  - `src/services/calls/provider.ts`: `CallProvider` (`createRoom`,
+    `joinLink`; no recording method) with the mock. `CALLS_PROVIDER` is
+    `mock` or `disabled`; no live provider yet (OD-62).
+  - Limit: `callsPerMonth` per tier in the platform settings; a call counts
+    only when both people joined.
+  - UI: `CallsPanel` on `/messages/[id]`; mock room `/calls/[id]/room`.
+- **Contact details in chat**: `src/lib/contactDetails.ts` (pure, shared by
+  browser and server). The chat window warns before sending; the server
+  logs counts in `chat_contact_flags`; nothing is blocked. Admin view on
+  `/admin/chats`.
+- **Agreement drafting** (`src/services/agreementDrafts/`):
+  `templates.ts` (placeholder templates, figure checks, approval rules,
+  pure) and `drafts.ts` (start, save, approve, discard). Optional
+  `AiProvider.draftAgreement`; names never go to the provider. An approved
+  draft's PDF becomes the agreement's document through `prepareAgreement`
+  (`draftId`); `project_agreements.aiUsed` records AI use; a database
+  guard refuses an agreement from an unapproved draft. UI:
+  `AgreementDraftPanel` on `/solicitor/projects/[id]`.
+- **Web push** (`src/services/push/`): `PushProvider` with the mock,
+  `push_subscriptions`, `/api/push/subscription`, `public/push-sw.js`,
+  `PushToggle` on `/account/notifications`. Sent from the chat's
+  `notifyRecipient`. `PUSH_PROVIDER` is `mock` or `disabled`.
+- **Notifications**: event `chat.call`; Solicitors now receive chat
+  notifications.
+
+## v3.0 hardening and automated-decision safeguards (ADR-108)
+
+- **Results and appeals for every competition:** `src/services/scoring/myResults.ts`
+  (`myScoredResults`) reads stored scoring runs by the member's id inside the
+  `results` JSON. `/account/results` shows the member's own rank and factor
+  scores and an "Ask for a review" form (`resultAppealAction` →
+  `fileAppeal`). Admins decide all appeals on `/admin/lead-competitions`.
+- **Permission matrix for v3.0:** `tests/integration/v3-permissions-db.test.ts`
+  calls each v3.0 action as all six roles on the real database and checks
+  every v3.0 table is server-only. A new v3.0 table or action is added to
+  that file in the same piece of work. The general audit stays in
+  `tests/integration/rls-audit-db.test.ts`; the section 5 matrix in
+  `tests/unit/permission-matrix.test.ts`.
+- **Retention:** `src/services/privacy/retention.ts` deletes idle web-push
+  devices and counts proof-of-funds documents, discarded drafts and old call
+  records for review (`docs/compliance/RETENTION.md`).
+- **Rollback rehearsal:** `node scripts/rehearse-rollbacks.mjs --from 20261207000000`
+  on a local database whose name contains "test".
+- **Browser journey:** `tests/e2e/v3-pipeline.spec.ts` runs in the `chromium`
+  and `mobile` Playwright projects.
+- **Legal gates (ADR-109):** `LEAD_COMPETITION_ENABLED`, `SOLICITOR_COMPETITION_ENABLED`
+  and `CO_INVESTOR_OFFERS_ENABLED` in `src/env.ts` default to on outside
+  production and off in production; the entry actions refuse while off.
+  Register: `docs/compliance/V3-LEGAL-GATES.md`.
+
+## Platform fee (ADR-098)
+
+- `src/services/projects/platformFee.ts` (pure): 100 basis points of net
+  profit, floored, zero on a loss. `settlementPlan` and `settleProject` share
+  net − fee; the fee row (`project_platform_fees`, migration 20261215000000)
+  is written first in the settlement transaction, and
+  `proplink_ledger_balance` checks shares = net − fee. Shown in the agreement,
+  the ledger panel and statements. Behind `PLATFORM_FEE_ENABLED` (default
+  false, OD-61).
+
+## Price agreement, valuation gap and future vision (ADR-093)
+
+- **Migration** `20261214000000_price_agreement_and_future_vision`
+  (additive; all new tables server-only, RLS on, REVOKE ALL):
+  - `landlord_listings.askingPriceGBP` (optional, private).
+  - Report: `proposedPriceGBP`, `forecastSaleGBP`, `targetFinishOn`;
+    `agent_report_budget_items` (up to 12 lines) and
+    `agent_report_comparables` (purpose VALUATION or FORECAST, up to 5 each).
+    Submitted snapshots carry `price`, `valuationComparables` and
+    `futureVision`.
+  - `listing_price_agreements`: append-only (trigger), once per mandate
+    and report version.
+  - `valuation_gap_alerts`: gap strictly above the threshold (CHECK), once
+    per report version and asking price; RICS answer and Admin review.
+- **Service** `src/services/landlord/priceAgreement.ts`: `setAskingPrice`,
+  `checkValuationGap` (on submit and on asking-price change; threshold from
+  platform setting `valuationGapBasisPoints`), `priceViewForOwner`,
+  `agreePrice` (checks the version and price shown; `price.agreed`
+  notification), `respondToRicsOffer`, `publishingPrice` (the gate used by
+  `publishProject`, which forces the purchase price to the agreed price),
+  and the Admin queue functions.
+- **Pages:** the Landlord's `?tab=price`; the report editor's valuation and
+  "Future vision" sections; `/admin/valuation-gaps`; the Agent and Admin
+  publish pages show "Not ready to publish yet" until the gate passes.
+- Investors see the future vision with the fixed label "Forecasts are
+  estimates, not promises."; valuation comparables and the proposed price
+  stay private to the Landlord.
+
+## Site visits (ADR-084)
+
+- **Tables:** `site_visits` and `site_visit_settings` (migration
+  `20261126010000`, server-only).
+  - Statuses: REQUESTED → CONFIRMED / DECLINED / CANCELLED / EXPIRED;
+    CONFIRMED → COMPLETED / CANCELLED / EXPIRED; COMPLETED → DISPUTED;
+    DISPUTED → COMPLETED / NO_SHOW. A guard trigger enforces these.
+  - One open visit per Agent per listing (partial unique index). The caps
+    (5 per listing, 10 per Agent) are checked under row locks.
+  - Requests and confirmations only while the listing is approved with no
+    offered or active mandate.
+- **Service** `src/services/landlord/siteVisits.ts`:
+  - Agent: request, cancel, mark done.
+  - Landlord: accept a time with access notes, decline, cancel, dispute
+    (also opens a case).
+  - Admin: decide disputes (`CASE_MANAGEMENT`; NO_SHOW withdraws the
+    proposal and closes the chat) and edit the rules
+    (`LISTING_MODERATION`).
+  - Housekeeping: `expireStaleVisits`, `remindUpcomingVisits`, and
+    `cancelOpenVisits` (called when a mandate is accepted and when a
+    listing is withdrawn).
+  - Limits and text: `site_visit_action` rate limit, 10 a minute. Free
+    text has contact details and links removed.
+- **Rules** (`siteVisitAccess.ts`): the street and full postcode while the
+  visit is CONFIRMED, and after it is COMPLETED or DISPUTED unless the
+  proposal is withdrawn or declined. Access notes only while CONFIRMED.
+  `submitProposal` needs a COMPLETED visit (OD-37 proposals are exempt).
+- **Times:** `src/lib/londonTime.ts` converts UK wall-clock ⇄ UTC with
+  `Intl`; slots start 08:00-18:59 UK time.
+- **Job:** `GET /api/jobs/site-visits` (hourly, `CRON_SECRET`): 24-hour
+  reminders, once each, and expiry.
+- **Pages:** `/agent/marketplace/[id]?tab=visit`, `/agent/visits`, the
+  Landlord's `/landlord/listings/[id]?tab=visits`, and
+  `/admin/site-visits`.
+- **Notifications:** `visit.landlord` and `visit.agent`. Emails carry no
+  address, names or times.
+- **Privacy:** the GDPR export includes visits; erasure cancels open visits
+  and clears the member's visit notes.
+
 ## AI listing assistant (Phase 2 Task 2, ADR-036)
 
 - `src/services/ai/`: `AiProvider` with `MockAiProvider` and
@@ -1038,9 +1392,47 @@ ADR-009/012/014) are superseded; their ADRs remain as history.
   each call reserves its worst case under one advisory lock against the
   per-user and global UTC-day budgets, then records the actual usage. No
   prompt or draft text is stored.
-- UI: an optional panel in the Landlord listing editor; the draft is shown
-  for review and only put into the form on request. Nothing is saved
-  automatically. Hidden when `AI_PROVIDER=disabled`.
+- UI: since ADR-083 there is no separate panel. The short Landlord form
+  calls it through `src/services/landlord/autofill.ts` (below), and a fixed
+  template takes over when AI is off, over budget, failing or slow.
+
+## Short Landlord form and postcode lookup (ADR-083)
+
+- **Short form.** `/landlord/listings/new` asks for:
+  - postcode;
+  - house number and street;
+  - property or land, and the type;
+  - quick condition ticks (`conditionTags`) and an optional one-line
+    `conditionNote`;
+  - desired outcome.
+
+  Shared choices live in `src/lib/landlordListingOptions.ts`, and the client
+  form pieces in `src/app/landlord/listings/QuickFields.tsx`.
+
+- **Postcode lookup** (`src/services/maps/postcodeLookup.ts`):
+  - Providers: `PostcodesIoLookupService` (fixed host, 3 s timeout, no
+    redirects, response checked against a schema) or
+    `MockPostcodeLookupService`, chosen by `POSTCODE_LOOKUP_PROVIDER`
+    (default `postcodes_io`, `mock` under `NODE_ENV=test`; production
+    refuses mock).
+  - Limits: format check first, then 30 lookups a minute per user
+    (`postcode_lookup`). "Found" results are cached in Redis for 30 days.
+  - The server looks the postcode up again on every save that changes it
+    and fills `adminDistrict`, `region`, `latitude`, `longitude` and
+    `postcodeCheckedAt`. Those fields never come from the browser.
+- **Written text.** `autofill.ts`'s `writeListingText` writes the title,
+  description, defects and work, using AI (waits at most 20 s) or the
+  template, and records `textSource`. The AI gets the town and postcode
+  district only. Full postcodes and the street are removed from the output,
+  and refused in typed text (`containsAddressDetails`).
+- **Submitting** requires `detailsConfirmed` (stored as
+  `detailsConfirmedAt`) and the ownership document. Photos and land area
+  are optional.
+- **Address on acceptance (OD-36/OD-37).** `getMarketplaceListing` returns
+  the street and full postcode only when `addressVisible`. Until Phase B
+  visits, that means the agent's open proposal has `addressGrandfathered`,
+  set once by migration and guarded by a trigger. Marketplace search
+  matches the postcode district only.
 
 ## Landlord listing review queue (Phase 2 Task 3, ADR-037)
 
@@ -1072,9 +1464,10 @@ ADR-009/012/014) are superseded; their ADRs remain as history.
 
 - `src/services/landlord/marketplace.ts`: verified-Agent check (company gate,
   OD-19), marketplace list (approved listings; filters: town or postcode,
-  type, work, outcome; postcode district only) and detail (address, photos
-  via `createGrantedDownloadLink`; never the Landlord's identity or
-  documents, OD-23); proposals (send, edit, withdraw, resubmit); Landlord
+  type, work, outcome; postcode district only) and detail (town, district,
+  condition answers and photos via `createGrantedDownloadLink`; the street
+  and full postcode only once the Landlord accepts the Agent, OD-36; never
+  the Landlord's identity or documents); proposals (send, edit, withdraw, resubmit); Landlord
   comparison, structured questions and decline; Agent answers. Money in
   integer pence; fee in basis points or pence.
 - Schema (migration `20261118120000`): `agent_proposals` (one per Agent per
@@ -1220,6 +1613,11 @@ ADR-009/012/014) are superseded; their ADRs remain as history.
 - `pledges.ts` (Task 4, ADR-045): `createPledge` (KYC, subscription,
   idempotency key, friendly pre-check; the trigger is authoritative),
   `cancelPledge` (unsigned only), funding progress, `assertNoInvestmentPayments`.
+  Lead-first funding (ADR-088): `leadHasCommitted`; co-investors pledge only
+  after the Lead has a live pledge of at least `leadMinimumPledge` (10% of the
+  capital, `shares.ts`); the pledge guard enforces both (migration
+  `20261127040000_lead_first_pledges`). `announceProjectOpen` (on the Lead's
+  pledge) and `announceLeadWithdrew` (on its cancellation) live in `lead.ts`.
   `shares.ts`: pure integer share maths (ppm, largest-remainder split) used
   by the calculator (`PledgeCalculator`) and settlement.
 - Schema (migration `20261119010000`): `project_pledges`; a trigger locks the
@@ -1242,6 +1640,52 @@ ADR-009/012/014) are superseded; their ADRs remain as history.
   the account provisioner and a database claim; `isProjectSolicitor`,
   `getSolicitorProject`. Portal `/solicitor` (proxy gate SOLICITOR, MFA
   required).
+- Solicitor firm panel (ADR-086, OD-41): `solicitorFirms.ts` (add, check,
+  approve, suspend, remove; `SOLICITOR_MANAGEMENT`), `/admin/solicitors`.
+  Migration `20261127000000_solicitor_firms`: `solicitor_firms` (server-only,
+  guard, never deleted) and `project_solicitors.firmId` (NOT NULL); the
+  appointment guard requires an APPROVED firm on insert and on acceptance.
+- One Solicitor login across projects (ADR-086 S2, migration
+  `20261127010000_solicitor_multi_project`): an existing Solicitor account is
+  instructed in the app (INVITED with `profileId`, no `tokenHash`) and
+  answers via `respondToInstruction`; a person stays with one firm (guard);
+  `isProjectSolicitor(viewer, projectId)` and the RLS helper
+  `proplink_is_project_solicitor(project)` are per project (replacing
+  `proplink_solicitor_project()` in all 13 policies). Portal: `/solicitor`
+  (instructions and project list), `/solicitor/projects/[id]`.
+- Choosing the Solicitor (ADR-086 S3, migration
+  `20261127020000_solicitor_selection`): `solicitorSelection.ts` (Lead
+  Investor chooses an approved firm and declares any link; Agent answers once
+  with no link or a conflict; Admin rejects or appoints). `solicitor_selections`
+  (guarded, server-only); appointments need the open choice or
+  `appointedDirectlyReason`; acceptance needs `conflictConfirmedAt`; optional
+  `feeQuoteGBP` (pence). UI: `SolicitorChoicePanel` on investor and agent
+  project pages; notification event `project.solicitor`.
+- The firm names its Solicitor (ADR-090, OD-48, migration
+  `20261128010000_solicitor_firm_nominations`): `solicitorNominations.ts`.
+  The Admin appoints an approved firm; its panel contact email gets a
+  single-use `/invite/firm#token=…` link (SHA-256 stored, 7 days); the firm
+  enters the fee earner's name and email, which calls `inviteSolicitor` as
+  the appointing Admin. `solicitor_nominations` (guarded, server-only, one
+  open per project); `inviteSolicitor` refuses while a request is open.
+- Solicitor fees (ADR-087, OD-44, migration `20261128000000_solicitor_fees`):
+  `src/services/solicitorFees/` (`fees.ts` issue, void, pay, refund, track;
+  `webhook.ts` applies `fee_checkout_completed` / `fee_checkout_expired`
+  inside `processBillingWebhook`'s transaction; `notify.ts`). Kept outside
+  `src/services/projects/` so project code never imports a payment provider.
+  The Lead Investor pays invoiced fees by Stripe Checkout, a destination
+  charge `on_behalf_of` the firm's Connect Express account
+  (`solicitor_firms.payoutAccountId`, `payoutsEnabled`), with no application
+  fee; the Solicitor onboards via `/solicitor/payout-setup`. Tables
+  `solicitor_invoices`, `project_legal_payments` (deposit and completion
+  money, tracked only) and `solicitor_fee_settings` (Admin limits), all
+  guarded and server-only; the project cost guard lets an Admin void the cost
+  of a refunded invoice only. `BillingProvider` gained the Connect and fee
+  Checkout methods (Stripe and mock; mock pages at
+  `/account/billing/mock/fee`). Flag `SOLICITOR_FEE_PAYMENTS_ENABLED`
+  (default false). UI: `SolicitorFeesPanel` on the Solicitor, Lead Investor
+  and Admin project pages; limits on `/admin/solicitors`; notification
+  event `project.solicitor_fees` (mandatory).
 - Schema (migration `20261119030000`): `project_solicitors` (one per project,
   one project per account, guard), `private.solicitor_invite_claims`, the
   profile trigger's Solicitor branch, `proplink_solicitor_project()` and
@@ -1471,7 +1915,7 @@ npx next dev --port 3100`. `DataTable` is a focusable named region.
   `hasNewFeatureAccess` (pre-invite Agents need authorisation) and agent
   checkout checks it; `expireMandates` / `remindMandatesEnding` run daily at
   `/api/jobs/mandates` (04:00 UTC); mandate activation closes competing
-  chats and `returnToPool` reopens them for Admin authorisation; works
+  chats and `returnToPool` reopens them (open at once, ADR-089); works
   stages IN_WORKS and COMPLETED belong to the Lead Investor (migration
   `20261121030000` lets the Lead add milestones and post updates); shortfall
   release/close needs `partiesConsulted`; KPIs list Solicitor accounts to

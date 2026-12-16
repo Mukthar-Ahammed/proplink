@@ -29,6 +29,7 @@ export function LedgerPanel({
   projectStatus,
   path,
   parties = [],
+  readOnly = false,
 }: {
   view: LedgerView;
   plan: Plan;
@@ -37,11 +38,16 @@ export function LedgerPanel({
   path: string;
   /** Solicitor/Admin: parties to download statements for. */
   parties?: { id: string; name: string }[];
+  /** A closed Solicitor workspace (Brief §4 step 14): records and statements only. */
+  readOnly?: boolean;
 }) {
   const { relation, sale } = view;
-  const solicitor = relation === "SOLICITOR";
+  const solicitor = !readOnly && relation === "SOLICITOR";
+  const formerSolicitor = readOnly && relation === "SOLICITOR";
   const admin = relation === "ADMIN";
   const settled = view.entries.some((entry) => entry.entryType !== "ADJUSTMENT");
+  // ADR-098: the recorded fee, or the one settlement will take.
+  const fee = view.platformFee ?? plan?.platformFee ?? null;
   const party = relation === "INVESTOR" || relation === "LEAD" || relation === "LANDLORD";
   return (
     <div data-testid="ledger-panel" className="space-y-4">
@@ -72,15 +78,28 @@ export function LedgerPanel({
         <div className="text-sm text-body" data-testid="sale">
           <p>
             Sold for <strong>{formatPence(sale.salePriceGBP)}</strong> on{" "}
-            {day(sale.soldOn)} · purchase {formatPence(sale.purchaseGBP)} · costs{" "}
-            {formatPence(sale.totalCostsGBP)} · net{" "}
-            {sale.netProfitGBP < BigInt(0) ? "loss" : "profit"}{" "}
+            {day(sale.soldOn)} · Landlord&apos;s agreed price{" "}
+            {formatPence(sale.purchaseGBP)} · costs {formatPence(sale.totalCostsGBP)} ·{" "}
+            {sale.agentFeeGBP > BigInt(0) && (
+              <span data-testid="agent-sales-fee">
+                Agent&apos;s sales fee {formatPence(sale.agentFeeGBP)} ·{" "}
+              </span>
+            )}
+            net {sale.netProfitGBP < BigInt(0) ? "loss" : "profit"}{" "}
             <strong>{signed(sale.netProfitGBP)}</strong> · return on capital{" "}
             {(Number(sale.roiBasisPoints) / 100).toFixed(2)}% ·{" "}
             {sale.status === "CONFIRMED"
               ? "confirmed by the Solicitor"
               : "awaiting the Solicitor"}
           </p>
+          {fee && (
+            <p className="mt-1" data-testid="platform-fee">
+              Platform fee ({fee.basisPoints / 100}% of net profit):{" "}
+              {formatPence(fee.feeGBP)} · left to share under the agreement{" "}
+              <strong>{formatPence(sale.netProfitGBP - fee.feeGBP)}</strong>
+              {view.platformFee ? "" : " (taken at settlement)"}
+            </p>
+          )}
           {solicitor && sale.status === "RECORDED" && (
             <div className="mt-2">
               <ActionButton
@@ -247,7 +266,7 @@ export function LedgerPanel({
             Download your statement (PDF)
           </a>
         )}
-        {(solicitor || admin) &&
+        {(solicitor || admin || formerSolicitor) &&
           parties.map((entry) => (
             <a
               key={entry.id}

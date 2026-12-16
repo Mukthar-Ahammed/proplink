@@ -34,7 +34,12 @@ import { listProjectPledges } from "@/services/projects/pledges";
 import { getManagedProject } from "@/services/projects/projects";
 import { retailListingFor } from "@/services/projects/relist";
 import { ledgerView, settlementPlan } from "@/services/projects/settlement";
+import { approvedFirms } from "@/services/projects/solicitorFirms";
+import { solicitorChoiceView } from "@/services/projects/solicitorSelection";
+import { solicitorFeesView } from "@/services/solicitorFees/fees";
+import { SolicitorFeesPanel } from "@/components/projects/SolicitorFeesPanel";
 import { listProjectSolicitors } from "@/services/projects/solicitors";
+import { openFirmNomination } from "@/services/projects/solicitorNominations";
 import { worksView } from "@/services/projects/works";
 
 import { solicitorAction } from "../actions";
@@ -65,17 +70,33 @@ export default async function AdminProjectPage({
   };
   const project = await getManagedProject(admin, id);
   if (!project) notFound();
-  const [pledgeList, solicitors, agreementList, works, decisions, retail, ledger, plan] =
-    await Promise.all([
-      listProjectPledges(admin, project.id),
-      listProjectSolicitors(project.id),
-      listAgreements(admin, project.id),
-      worksView(admin, project.id),
-      listDecisions(project.id),
-      retailListingFor(project.id),
-      ledgerView(admin, project.id),
-      settlementPlan(project.id),
-    ]);
+  const [
+    pledgeList,
+    solicitors,
+    agreementList,
+    works,
+    decisions,
+    retail,
+    ledger,
+    plan,
+    firms,
+    choiceView,
+    nomination,
+    fees,
+  ] = await Promise.all([
+    listProjectPledges(admin, project.id),
+    listProjectSolicitors(project.id),
+    listAgreements(admin, project.id),
+    worksView(admin, project.id),
+    listDecisions(project.id),
+    retailListingFor(project.id),
+    ledgerView(admin, project.id),
+    settlementPlan(project.id),
+    approvedFirms(),
+    solicitorChoiceView(admin, id),
+    openFirmNomination(project.id),
+    solicitorFeesView(admin, project.id),
+  ]);
   const pledges = pledgeList ?? [];
   const agreements = agreementList ?? [];
   const sellable = ["COMPLETED", "LISTED_FOR_SALE", "SOLD"].includes(project.status);
@@ -254,8 +275,84 @@ export default async function AdminProjectPage({
           <Panel
             title="Project Solicitor"
             tone={current ? "default" : "attention"}
-            description="One Solicitor account per project, created once the Solicitor is agreed. The invitation expires after 7 days; MFA is required. Close the account when the project completes."
+            description="One Solicitor per project, from a firm approved on the Solicitor panel. A new Solicitor gets an invitation link; a Solicitor who already has an account accepts in the app. Either expires after 7 days; MFA is required. Close the appointment when the project completes: it ends access to this project only."
           >
+            {choiceView?.selection && (
+              <div
+                className="mb-4 space-y-1 rounded-lg border border-line bg-surface p-3 text-sm"
+                data-testid="admin-solicitor-choice"
+              >
+                <p className="font-semibold text-primary">
+                  Lead Investor&apos;s choice: {choiceView.selection.firm.name}
+                  {choiceView.selection.firm.sraNumber
+                    ? ` (SRA ${choiceView.selection.firm.sraNumber})`
+                    : ""}{" "}
+                  · {choiceView.selection.status.toLowerCase()}
+                </p>
+                <p className="text-body">
+                  Lead&apos;s declaration:{" "}
+                  {choiceView.selection.leadHasLink
+                    ? `link: ${choiceView.selection.leadLinkNote}`
+                    : "no link"}
+                  {choiceView.selection.note
+                    ? ` · note: ${choiceView.selection.note}`
+                    : ""}
+                </p>
+                <p
+                  className={
+                    choiceView.selection.agentResponse === "CONFLICT"
+                      ? "text-danger"
+                      : "text-body"
+                  }
+                >
+                  Agent:{" "}
+                  {choiceView.selection.agentResponse === "CONFLICT"
+                    ? `raised a conflict: ${choiceView.selection.agentNote}`
+                    : choiceView.selection.agentResponse === "NO_LINK"
+                      ? "no link to the firm"
+                      : "not answered yet"}
+                </p>
+                {choiceView.selection.decisionNote && (
+                  <p className="text-body">
+                    Decision: {choiceView.selection.decisionNote}
+                  </p>
+                )}
+                {choiceView.selection.status === "PROPOSED" && (
+                  <div className="pt-2">
+                    <ActionButton
+                      action={solicitorAction}
+                      hidden={{
+                        intent: "reject-choice",
+                        selectionId: choiceView.selection.id,
+                        projectId: project.id,
+                      }}
+                      label="Turn down this choice"
+                      tone="danger"
+                    >
+                      <input
+                        name="reason"
+                        required
+                        placeholder="Reason, shown to the Lead Investor"
+                        className={`w-80 ${INPUT}`}
+                      />
+                    </ActionButton>
+                  </div>
+                )}
+              </div>
+            )}
+            {choiceView?.appointment?.feeQuote && (
+              <p className="mb-3 text-sm text-body">
+                Fee quote: {choiceView.appointment.feeQuote}
+                {choiceView.appointment.feeQuoteNote
+                  ? ` (${choiceView.appointment.feeQuoteNote})`
+                  : ""}
+              </p>
+            )}
+            {fees && (
+              <div className="mb-4">
+                <SolicitorFeesPanel view={fees} projectId={project.id} path={path} />
+              </div>
+            )}
             {solicitors.length === 0 ? (
               <p className="text-sm text-muted">No Solicitor invited yet.</p>
             ) : null}
@@ -265,6 +362,9 @@ export default async function AdminProjectPage({
                   <p className="text-body">
                     {row.name} ({row.firm}) · {row.email} ·{" "}
                     {row.expired ? "INVITATION EXPIRED" : row.status}
+                    {row.status === "INVITED" && row.instruction
+                      ? " (existing account: accepts in the app)"
+                      : ""}
                     {row.acceptedAt ? ` · accepted ${day(row.acceptedAt)}` : ""}
                     {row.endedReason ? ` · ${row.endedReason}` : ""}
                   </p>
@@ -306,30 +406,165 @@ export default async function AdminProjectPage({
                 </li>
               ))}
             </ul>
-            {!current && (
-              <div className="mt-4 max-w-xl">
+            {!current && firms.length === 0 && (
+              <p className="mt-4 text-sm text-muted" data-testid="no-approved-firms">
+                No approved firms yet.{" "}
+                <Link href="/admin/solicitors" className="text-accent underline">
+                  Add and check a firm on the Solicitor panel
+                </Link>{" "}
+                first.
+              </p>
+            )}
+            {!current && nomination && (
+              <div
+                className="mt-4 max-w-xl space-y-3 rounded-lg border border-line bg-surface p-3 text-sm"
+                data-testid="admin-firm-nomination"
+              >
+                <p className="font-semibold text-primary">
+                  Waiting for {nomination.firm.name} to name its Solicitor
+                  {nomination.expired ? " · link expired" : ""}
+                </p>
+                <p className="text-body">
+                  Link sent to {nomination.sentTo} on{" "}
+                  {nomination.requestedAt.toLocaleDateString("en-GB")}; it expires{" "}
+                  {nomination.expiresAt.toLocaleDateString("en-GB")}. When the firm
+                  answers, the Solicitor gets their invitation and appears above.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <ActionButton
+                    action={solicitorAction}
+                    hidden={{
+                      intent: "reask-firm",
+                      nominationId: nomination.id,
+                      projectId: project.id,
+                    }}
+                    label="Re-send to the firm"
+                    tone="secondary"
+                  />
+                  <ActionButton
+                    action={solicitorAction}
+                    hidden={{
+                      intent: "withdraw-firm",
+                      nominationId: nomination.id,
+                      projectId: project.id,
+                    }}
+                    label="Withdraw request"
+                    tone="danger"
+                  >
+                    <input
+                      name="reason"
+                      required
+                      placeholder="Reason (audited)"
+                      className={`w-56 ${INPUT}`}
+                    />
+                  </ActionButton>
+                </div>
+              </div>
+            )}
+            {!current && !nomination && firms.length > 0 && (
+              <div className="mt-4 max-w-xl space-y-4">
                 <ActionButton
                   action={solicitorAction}
-                  hidden={{ intent: "invite", projectId: project.id }}
-                  label="Invite the Solicitor"
+                  hidden={{ intent: "ask-firm", projectId: project.id }}
+                  label="Appoint firm and ask it to name the Solicitor"
                 >
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <input
-                      name="name"
-                      required
-                      placeholder="Solicitor's name"
-                      className={INPUT}
-                    />
-                    <input name="firm" required placeholder="Firm" className={INPUT} />
-                    <input
-                      name="email"
-                      type="email"
-                      required
-                      placeholder="Email (new to PropLink)"
-                      className={INPUT}
-                    />
-                  </div>
+                  <p className="text-sm text-muted">
+                    {choiceView?.selection?.status === "PROPOSED" &&
+                    choiceView.selection.agentResponse !== "CONFLICT"
+                      ? `Appoint the Lead Investor's choice (${choiceView.selection.firm.name}). Another firm needs a reason below.`
+                      : "There is no Lead Investor choice to appoint from (or the agent raised a conflict). Give a reason below to appoint directly."}{" "}
+                    The firm&apos;s contact email gets a link to name the solicitor who
+                    will act; that solicitor then gets their own invitation.
+                  </p>
+                  <select
+                    name="firmId"
+                    required
+                    defaultValue={
+                      choiceView?.selection?.status === "PROPOSED"
+                        ? choiceView.selection.firm.id
+                        : ""
+                    }
+                    aria-label="Firm to appoint"
+                    className={`w-full ${INPUT}`}
+                  >
+                    <option value="" disabled>
+                      Approved firm
+                    </option>
+                    {firms.map((firm) => (
+                      <option key={firm.id} value={firm.id}>
+                        {firm.name} (SRA {firm.sraNumber})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    name="overrideReason"
+                    maxLength={500}
+                    placeholder="Reason to appoint without the Lead Investor's choice (audited)"
+                    aria-label="Reason to appoint the firm directly"
+                    className={`w-full ${INPUT}`}
+                  />
                 </ActionButton>
+                <details className="rounded-lg border border-line p-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-primary">
+                    Already know who will act? Invite a named Solicitor
+                  </summary>
+                  <div className="mt-3">
+                    <ActionButton
+                      action={solicitorAction}
+                      hidden={{ intent: "invite", projectId: project.id }}
+                      label="Invite the Solicitor"
+                    >
+                      <p className="text-sm text-muted">
+                        {choiceView?.selection?.status === "PROPOSED" &&
+                        choiceView.selection.agentResponse !== "CONFLICT"
+                          ? `Appoint from the Lead Investor's choice (${choiceView.selection.firm.name}). Another firm needs a reason below.`
+                          : "There is no Lead Investor choice to appoint from (or the agent raised a conflict). Give a reason below to appoint directly."}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <input
+                          name="name"
+                          required
+                          placeholder="Solicitor's name"
+                          className={INPUT}
+                        />
+                        <select
+                          name="firmId"
+                          required
+                          defaultValue={
+                            choiceView?.selection?.status === "PROPOSED"
+                              ? choiceView.selection.firm.id
+                              : ""
+                          }
+                          aria-label="Approved firm"
+                          className={INPUT}
+                        >
+                          <option value="" disabled>
+                            Approved firm
+                          </option>
+                          {firms.map((firm) => (
+                            <option key={firm.id} value={firm.id}>
+                              {firm.name} (SRA {firm.sraNumber})
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          name="email"
+                          type="email"
+                          required
+                          placeholder="Solicitor's work email"
+                          className={INPUT}
+                        />
+                      </div>
+                      <input
+                        name="overrideReason"
+                        maxLength={500}
+                        placeholder="Reason to appoint without the Lead Investor's choice (audited)"
+                        aria-label="Reason to appoint directly"
+                        className={`w-full ${INPUT}`}
+                      />
+                    </ActionButton>
+                  </div>
+                </details>
               </div>
             )}
           </Panel>

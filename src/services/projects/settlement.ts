@@ -14,6 +14,7 @@ import {
   Role,
   AdminPermission,
 } from "@/generated/prisma/enums";
+import { isPlatformFeeEnabled } from "@/env";
 import { db } from "@/lib/db";
 import { renderPdf, type PdfLine } from "@/lib/pdf/simplePdf";
 import { writeAudit } from "@/services/admin/audit";
@@ -30,6 +31,13 @@ import {
   type Actor,
 } from "@/services/projects/common";
 import { assertNoInvestmentPayments } from "@/services/projects/pledges";
+import {
+  agentSalesFeeFor,
+  PLATFORM_FEE_BASIS_POINTS,
+  platformFeeFor,
+} from "@/services/projects/platformFee";
+
+export { PLATFORM_FEE_BASIS_POINTS, platformFeeFor };
 import { formatPpm, splitByWeight } from "@/services/projects/shares";
 import {
   costSummary,
@@ -95,7 +103,23 @@ export async function recordSale(
     return bad("Record the sale once the project is listed for sale", 409);
   }
   const { total } = await costSummary(projectId);
-  const net = parsed.data.salePrice - project.purchaseGBP - total;
+  // ADR-101 (Brief §4 step 13, §8): the Agent's sales fee, as the signed
+  // project agreement fixes it, is paid before net profit.
+  const agreed = await db.projectAgreement.findFirst({
+    where: { projectId, kind: "PROJECT", status: "SIGNED" },
+    orderBy: { version: "desc" },
+    select: { agentSalesFeeBasisPoints: true, agentSalesFeeGBP: true },
+  });
+  const agentFee = agentSalesFeeFor(
+    parsed.data.salePrice,
+    agreed
+      ? {
+          basisPoints: agreed.agentSalesFeeBasisPoints,
+          fixedGBP: agreed.agentSalesFeeGBP,
+        }
+      : null,
+  );
+  const net = parsed.data.salePrice - project.purchaseGBP - total - agentFee;
   const saleId = randomUUID();
   try {
     await db.projectSale.create({
@@ -105,6 +129,7 @@ export async function recordSale(
         salePriceGBP: parsed.data.salePrice,
         purchaseGBP: project.purchaseGBP,
         totalCostsGBP: total,
+        agentFeeGBP: agentFee,
         netProfitGBP: net,
         roiBasisPoints: roiBasisPoints(net, project.capitalRequiredGBP),
         soldOn: parsed.data.soldOn,
@@ -169,6 +194,9 @@ export async function confirmSale(
     entity: "InvestorProject",
     entityId: projectId,
   });
+  // ADR-104 (Brief §10): reviews are requested automatically at completion.
+  const { requestProjectReviews } = await import("@/services/reviews/requests");
+  await requestProjectReviews(projectId).catch(() => undefined);
   return { ok: true };
 }
 
@@ -189,9 +217,10 @@ type PlannedEntry = {
  * the Solicitor). Null until the sale is confirmed and an agreement signed.
  */
 export async function settlementPlan(projectId: string) {
-  const [sale, shares] = await Promise.all([
+  const [sale, shares, recordedFee] = await Promise.all([
     db.projectSale.findUnique({ where: { projectId } }),
     signedShares(projectId),
+    db.projectPlatformFee.findUnique({ where: { projectId } }),
   ]);
   if (!sale || sale.status !== ProjectSaleStatus.CONFIRMED || !shares) return null;
   const agreement = await db.projectAgreement.findUniqueOrThrow({
@@ -221,10 +250,26 @@ export async function settlementPlan(projectId: string) {
       sharePpm: party.sharePpm,
     }));
   const interested = agreement.parties.filter((party) => party.sharePpm > ZERO);
+  // ADR-098: the fee recorded at settlement, or the one settlement would take.
+  const feeBasisPoints = recordedFee
+    ? recordedFee.basisPoints
+    : isPlatformFeeEnabled()
+      ? PLATFORM_FEE_BASIS_POINTS
+      : null;
+  const feeGBP = recordedFee
+    ? recordedFee.feeGBP
+    : feeBasisPoints === null
+      ? ZERO
+      : platformFeeFor(sale.netProfitGBP, feeBasisPoints);
+  const platformFee =
+    feeGBP > ZERO && feeBasisPoints !== null
+      ? { basisPoints: feeBasisPoints, feeGBP }
+      : null;
+  const toShare = sale.netProfitGBP - feeGBP;
   const profit =
     sale.netProfitGBP >= ZERO
       ? splitByWeight(
-          sale.netProfitGBP,
+          toShare,
           interested.map((party) => ({ key: party, weight: party.sharePpm })),
         ).map(({ key, amount }) => ({
           partyId: key.profileId,
@@ -240,6 +285,9 @@ export async function settlementPlan(projectId: string) {
     agreementVersion: agreement.version,
     lossAllocation: agreement.lossAllocation,
     loss: sale.netProfitGBP < ZERO,
+    /** ADR-098: the platform fee taken before sharing (null when none). */
+    platformFee,
+    toShareGBP: sale.netProfitGBP >= ZERO ? toShare : sale.netProfitGBP,
     capital,
     profit,
     /** For a loss: the parties whose share the Solicitor must enter. */
@@ -295,6 +343,21 @@ export async function settleProject(
   const entries = [...plan.capital, ...shares];
   try {
     await db.$transaction(async (tx) => {
+      // ADR-098: the fee first; the ledger's shares balance against it at commit.
+      if (plan.platformFee) {
+        await tx.projectPlatformFee.create({
+          data: {
+            id: randomUUID(),
+            projectId,
+            saleId: plan.sale.id,
+            agreementId: plan.agreementId,
+            netProfitGBP: plan.sale.netProfitGBP,
+            basisPoints: plan.platformFee.basisPoints,
+            feeGBP: plan.platformFee.feeGBP,
+            recordedBy: solicitor.profileId,
+          },
+        });
+      }
       const base = Date.now();
       await tx.distributionLedgerEntry.createMany({
         data: entries.map((entry, index) => ({
@@ -329,6 +392,7 @@ export async function settleProject(
       agreementVersion: plan.agreementVersion,
       entries: entries.length,
       netProfitGBP: plan.sale.netProfitGBP.toString(),
+      platformFeeGBP: plan.platformFee?.feeGBP.toString() ?? "0",
     },
   });
   const project = await db.investorProject.findUnique({
@@ -500,11 +564,11 @@ const ENTRY: Record<LedgerEntryType, string> = {
  * every entry and correction; a party sees only their own entries.
  */
 export async function ledgerView(viewer: Actor, projectId: string) {
-  const relation = await projectRelation(viewer, projectId);
+  const relation = await projectRelation(viewer, projectId, { read: true });
   if (!relation) return null;
   const manager =
     relation === "SOLICITOR" || relation === "ADMIN" || relation === "AGENT";
-  const [sale, entries, corrections, ownPledge] = await Promise.all([
+  const [sale, entries, corrections, ownPledge, platformFee] = await Promise.all([
     db.projectSale.findUnique({ where: { projectId } }),
     db.distributionLedgerEntry.findMany({
       where: { projectId, ...(manager ? {} : { partyId: viewer.profileId }) },
@@ -526,10 +590,16 @@ export async function ledgerView(viewer: Actor, projectId: string) {
       },
       select: { id: true },
     }),
+    db.projectPlatformFee.findUnique({
+      where: { projectId },
+      select: { basisPoints: true, feeGBP: true },
+    }),
   ]);
   return {
     relation,
     sale,
+    /** ADR-098: the platform fee deducted before sharing, once settled. */
+    platformFee,
     /** The viewer's own statement has content (else partyStatement 404s). */
     hasOwnStatement:
       ownPledge !== null || entries.some((entry) => entry.partyId === viewer.profileId),
@@ -567,7 +637,7 @@ export async function partyStatement(
   projectId: string,
   requestedPartyId?: string | null,
 ): Promise<{ ok: true; pdf: Uint8Array; fileName: string } | { ok: false; status: 404 }> {
-  const relation = await projectRelation(viewer, projectId);
+  const relation = await projectRelation(viewer, projectId, { read: true });
   if (!relation) return { ok: false, status: 404 };
   const staff = relation === "SOLICITOR" || relation === "ADMIN";
   const partyId = staff && requestedPartyId ? requestedPartyId : viewer.profileId;
@@ -601,6 +671,7 @@ export async function partyStatement(
   if (!project || !party || (!pledge && entries.length === 0))
     return { ok: false, status: 404 };
   const sale = await db.projectSale.findUnique({ where: { projectId } });
+  const platformFee = await db.projectPlatformFee.findUnique({ where: { projectId } });
   const costs = await costSummary(projectId);
   const funds = pledge ? (await latestFundStatuses(projectId)).get(pledge.id) : undefined;
 
@@ -640,11 +711,18 @@ export async function partyStatement(
             text: `Sale price: ${formatPence(sale.salePriceGBP)} (${sale.status.toLowerCase()})`,
           },
           {
-            text: `Purchase: ${formatPence(sale.purchaseGBP)} · costs: ${formatPence(sale.totalCostsGBP)}`,
+            text: `Landlord's agreed price: ${formatPence(sale.purchaseGBP)} · costs: ${formatPence(sale.totalCostsGBP)}${sale.agentFeeGBP > ZERO ? ` · Agent's sales fee: ${formatPence(sale.agentFeeGBP)}` : ""}`,
           },
           {
             text: `Net ${sale.netProfitGBP < ZERO ? "loss" : "profit"}: ${signedPence(sale.netProfitGBP)}`,
           },
+          ...(platformFee
+            ? [
+                {
+                  text: `Platform fee (${platformFee.basisPoints / 100}% of net profit): ${formatPence(platformFee.feeGBP)} · left to share: ${formatPence(sale.netProfitGBP - platformFee.feeGBP)}`,
+                },
+              ]
+            : []),
           {
             text: `Return on capital raised: ${(Number(sale.roiBasisPoints) / 100).toFixed(2)}%`,
           },

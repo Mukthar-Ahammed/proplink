@@ -12,8 +12,8 @@ import { runId } from "./helpers/runId";
  * nor post; a message sent offline is delivered once when back online.
  *
  * The Landlord is created here the same way the seed creates accounts; the
- * Admin authorisation and the Agent's subscription are set up directly (the
- * Admin screen needs the owner's MFA; Stripe is mocked). Everything is
+ * open thread and the Agent's subscription are set up directly (the
+ * Stripe checkout is mocked; ADR-089: no Admin step). Everything is
  * removed afterwards.
  */
 test.skip(!hasDb, "requires the development database");

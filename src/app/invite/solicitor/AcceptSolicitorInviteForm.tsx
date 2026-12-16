@@ -33,7 +33,14 @@ export function AcceptSolicitorInviteForm() {
   const [view, setView] = useState<SolicitorInviteView | { kind: "loading" }>({
     kind: "loading",
   });
-  const [form, setForm] = useState({ name: "", password: "", acceptTerms: false });
+  const [form, setForm] = useState({
+    name: "",
+    password: "",
+    acceptTerms: false,
+    noConflict: false,
+    feeQuote: "",
+    feeQuoteNote: "",
+  });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -111,6 +118,40 @@ export function AcceptSolicitorInviteForm() {
               autoComplete="new-password"
               value={form.password}
               onChange={(event) => setForm({ ...form, password: event.target.value })}
+              className={AUTH_INPUT}
+            />
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              required
+              checked={form.noConflict}
+              onChange={(event) => setForm({ ...form, noConflict: event.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              I have checked for conflicts: neither I nor my firm has a conflict of
+              interest in acting for the investors on this project.
+            </span>
+          </label>
+          <label className={AUTH_LABEL}>
+            Your fee quote in £ (optional; paid outside PropLink)
+            <input
+              type="text"
+              inputMode="decimal"
+              maxLength={20}
+              value={form.feeQuote}
+              onChange={(event) => setForm({ ...form, feeQuote: event.target.value })}
+              className={AUTH_INPUT}
+            />
+          </label>
+          <label className={AUTH_LABEL}>
+            What the quote covers (optional)
+            <input
+              type="text"
+              maxLength={500}
+              value={form.feeQuoteNote}
+              onChange={(event) => setForm({ ...form, feeQuoteNote: event.target.value })}
               className={AUTH_INPUT}
             />
           </label>

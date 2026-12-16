@@ -144,11 +144,18 @@ describe.skipIf(!hasDb)("reviews and ratings (Task 4)", () => {
       await submitReview(landlord, review("MANDATE", p.mandateId, p.agent)),
     ).toMatchObject({ ok: false, status: 403 });
 
-    // The Co-Investor may review the Agent and the Lead; the Lead the Agent only.
+    // Brief §10 (ADR-104): the Co-Investor reviews the Agent, the Lead and the
+    // Solicitor; the Lead the Agent and the Solicitor.
     const coCan = await reviewOpportunities(co);
-    expect(coCan.map((o) => o.subjectRole).sort()).toEqual(["Agent", "Lead Investor"]);
+    expect(coCan.map((o) => o.subjectRole).sort()).toEqual([
+      "Agent",
+      "Lead Investor",
+      "Solicitor",
+    ]);
     const leadCan = await reviewOpportunities(lead);
-    expect(leadCan.map((o) => o.subjectId)).toEqual([p.agent.profileId]);
+    expect(leadCan.map((o) => o.subjectId).sort()).toEqual(
+      [p.agent.profileId, p.solicitor.profileId].sort(),
+    );
     expect(await reviewOpportunities(as(outsider, Role.INVESTOR))).toEqual([]);
 
     expect(
@@ -160,13 +167,16 @@ describe.skipIf(!hasDb)("reviews and ratings (Task 4)", () => {
     expect(
       await submitReview(lead, review("PROJECT", p.projectId, p.agent, 3)),
     ).toMatchObject({ ok: true });
-    // Not a pair: Lead → Co-Investor, Agent → anyone, an outsider.
+    // Not a pair: Lead → Co-Investor, Agent → Landlord, an outsider.
     expect(await submitReview(lead, review("PROJECT", p.projectId, p.co))).toMatchObject({
       ok: false,
       status: 403,
     });
     expect(
-      await submitReview(as(p.agent, Role.AGENT), review("PROJECT", p.projectId, p.lead)),
+      await submitReview(
+        as(p.agent, Role.AGENT),
+        review("PROJECT", p.projectId, p.landlord),
+      ),
     ).toMatchObject({ ok: false, status: 403 });
     expect(
       await submitReview(
@@ -178,7 +188,10 @@ describe.skipIf(!hasDb)("reviews and ratings (Task 4)", () => {
     expect(await submitReview(co, review("PROJECT", p.projectId, p.agent))).toMatchObject(
       { ok: false, status: 409 },
     );
-    expect(await reviewOpportunities(co)).toEqual([]);
+    // Only the Solicitor is left for the Co-Investor to review.
+    expect((await reviewOpportunities(co)).map((o) => o.subjectRole)).toEqual([
+      "Solicitor",
+    ]);
 
     // Even bypassing the service, the database refuses a non-qualifying pair.
     await expect(

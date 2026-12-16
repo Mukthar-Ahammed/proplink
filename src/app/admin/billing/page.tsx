@@ -25,6 +25,7 @@ const AUDIENCES = [
   ["AGENT", "Agent"],
   ["LEAD_INVESTOR", "Lead Investor"],
   ["CO_INVESTOR", "Co-Investor"],
+  ["SOLICITOR", "Solicitor"],
 ] as const;
 
 /**

@@ -47,6 +47,7 @@ export function WorksPanel({
   projectStatus,
   path,
   pledges = [],
+  readOnly = false,
 }: {
   view: WorksView;
   projectId: string;
@@ -54,8 +55,10 @@ export function WorksPanel({
   path: string;
   /** Solicitor only: pledges to record funds against. */
   pledges?: { id: string; label: string }[];
+  /** A closed workspace (Brief §4 step 14): records only, no forms. */
+  readOnly?: boolean;
 }) {
-  const { relation } = view;
+  const relation = readOnly ? null : view.relation;
   const agent = relation === "AGENT";
   const solicitor = relation === "SOLICITOR";
   const lead = relation === "LEAD";

@@ -88,7 +88,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  // Phase 3: a proposal opens a pending chat thread (no messages are sent here).
+  // Phase 3: a proposal opens a chat thread (no messages are sent here).
   await q(
     `DELETE FROM public.chat_authorizations WHERE "threadId" IN
        (SELECT id FROM public.chat_threads WHERE "contextId" = $1)`,
