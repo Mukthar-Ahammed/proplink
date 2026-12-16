@@ -263,7 +263,10 @@ export default async function SolicitorApplicationPage() {
             viewer="applicant"
             send={sendSupportAction}
             emptyText="No messages yet."
-            messages={support.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() }))}
+            messages={support.map((m) => ({
+              ...m,
+              createdAt: m.createdAt.toISOString(),
+            }))}
           />
         </PortalSection>
       </div>

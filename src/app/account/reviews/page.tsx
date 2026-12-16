@@ -94,8 +94,7 @@ export default async function AccountReviewsPage() {
   // Investor profiles are private (ADR-079): another investor or an Agent sees
   // "Investor", not a name, in the list of reviews they wrote.
   const showName = (subject: { role: string }) =>
-    subject.role !== "INVESTOR" ||
-    (actor.role !== "INVESTOR" && actor.role !== "AGENT");
+    subject.role !== "INVESTOR" || (actor.role !== "INVESTOR" && actor.role !== "AGENT");
 
   return (
     <main className="mx-auto w-full max-w-3xl space-y-10 px-4 py-10 sm:px-6">

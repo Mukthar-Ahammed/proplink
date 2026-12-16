@@ -107,7 +107,9 @@ async function projectOpportunities(actor: Actor): Promise<ReviewOpportunity[]> 
       OR: [
         { agentId: actor.profileId },
         { leadInvestorId: actor.profileId },
-        { pledges: { some: { investorId: actor.profileId, status: PledgeState.BINDING } } },
+        {
+          pledges: { some: { investorId: actor.profileId, status: PledgeState.BINDING } },
+        },
         { solicitors: { some: { profileId: actor.profileId, status: served } } },
       ],
     },

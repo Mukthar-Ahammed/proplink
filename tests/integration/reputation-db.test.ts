@@ -356,7 +356,9 @@ describe.skipIf(!hasDb)("reputation (Brief §5, §7, §10)", () => {
         (r) => r.projectId === p.projectId,
       );
       expect(unsettled).toMatchObject({ forecastProfitGBP: null, actualProfitGBP: null });
-      expect(await settleProject(as(p.solicitor, Role.SOLICITOR), p.projectId)).toMatchObject({
+      expect(
+        await settleProject(as(p.solicitor, Role.SOLICITOR), p.projectId),
+      ).toMatchObject({
         ok: true,
       });
       const { rows: profit } = await client.query(

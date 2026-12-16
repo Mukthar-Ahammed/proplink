@@ -413,7 +413,9 @@ describe.skipIf(!hasDb)("Solicitor competition (Brief §4 step 8)", () => {
     );
     expect(pledged).toMatchObject({ ok: true });
     // ADR-103: the Co-Investor joins this competition-led project by offer.
-    await coInvestorsJoin(client, chain.projectId, [{ amount: "40000", sharePercent: "30" }]);
+    await coInvestorsJoin(client, chain.projectId, [
+      { amount: "40000", sharePercent: "30" },
+    ]);
     const draft = await uploadFile(dearest, {
       bytes: renderPdf([{ text: "Project agreement" }], { title: "Agreement" }),
       declaredType: "application/pdf",

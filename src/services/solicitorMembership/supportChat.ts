@@ -27,8 +27,15 @@ type Result = { ok: true } | { ok: false; error: string; status: number };
 export const MAX_SUPPORT_MESSAGE = 4000;
 const bodySchema = z
   .string()
-  .transform((v) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim())
-  .pipe(z.string().min(1, "Write a message").max(MAX_SUPPORT_MESSAGE, "That message is too long"));
+  .transform((v) =>
+    v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim(),
+  )
+  .pipe(
+    z
+      .string()
+      .min(1, "Write a message")
+      .max(MAX_SUPPORT_MESSAGE, "That message is too long"),
+  );
 
 const limits = (profileId: string): LimitSpec[] => [
   { kind: "user", identifier: profileId, windowSeconds: 60, limit: 10 },
@@ -63,7 +70,9 @@ async function myApplicationId(actor: SolicitorActor): Promise<string | null> {
 }
 
 /** The applicant's conversation; PropLink's messages are marked read. */
-export async function mySupportMessages(actor: SolicitorActor): Promise<SupportMessage[]> {
+export async function mySupportMessages(
+  actor: SolicitorActor,
+): Promise<SupportMessage[]> {
   const applicationId = await myApplicationId(actor);
   if (!applicationId) return [];
   await db.solicitorSupportMessage.updateMany({
@@ -78,7 +87,10 @@ export async function mySupportMessages(actor: SolicitorActor): Promise<SupportM
   });
 }
 
-export async function sendMySupportMessage(actor: SolicitorActor, raw: unknown): Promise<Result> {
+export async function sendMySupportMessage(
+  actor: SolicitorActor,
+  raw: unknown,
+): Promise<Result> {
   const body = bodySchema.safeParse(raw);
   if (!body.success) return bad(body.error.issues[0]?.message ?? "Write a message");
   const applicationId = await myApplicationId(actor);
@@ -101,7 +113,9 @@ export async function sendMySupportMessage(actor: SolicitorActor, raw: unknown):
 // ── The Admin ────────────────────────────────────────────────────────
 
 /** The conversation for an application; the applicant's messages are marked read. */
-export async function supportMessagesForAdmin(applicationId: string): Promise<SupportMessage[]> {
+export async function supportMessagesForAdmin(
+  applicationId: string,
+): Promise<SupportMessage[]> {
   if (!z.uuid().safeParse(applicationId).success) return [];
   await db.solicitorSupportMessage.updateMany({
     where: { applicationId, fromAdmin: false, readAt: null },
@@ -122,7 +136,8 @@ export async function sendAdminSupportMessage(
 ): Promise<Result> {
   const body = bodySchema.safeParse(raw);
   if (!body.success) return bad(body.error.issues[0]?.message ?? "Write a message");
-  if (!z.uuid().safeParse(applicationId).success) return bad("Application not found", 404);
+  if (!z.uuid().safeParse(applicationId).success)
+    return bad("Application not found", 404);
   const application = await db.solicitorApplication.findUnique({
     where: { id: applicationId },
     select: { profileId: true },
@@ -133,7 +148,13 @@ export async function sendAdminSupportMessage(
   }
   const id = randomUUID();
   await db.solicitorSupportMessage.create({
-    data: { id, applicationId, authorId: admin.profileId, fromAdmin: true, body: body.data },
+    data: {
+      id,
+      applicationId,
+      authorId: admin.profileId,
+      fromAdmin: true,
+      body: body.data,
+    },
   });
   await writeAudit({
     actorUserId: admin.legacyUserId,

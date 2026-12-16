@@ -95,9 +95,9 @@ async function completedProjects(where: object = {}): Promise<ProjectFacts[]> {
     const weeks = row.leadProposals[0]?.timelineWeeks;
     const onTime = Boolean(
       soldOn &&
-        weeks &&
-        row.leadConfirmedAt &&
-        soldOn.getTime() <= row.leadConfirmedAt.getTime() + weeks * WEEK_MS,
+      weeks &&
+      row.leadConfirmedAt &&
+      soldOn.getTime() <= row.leadConfirmedAt.getTime() + weeks * WEEK_MS,
     );
     return {
       id: row.id,
@@ -143,11 +143,7 @@ export type LeaderboardEntry = {
   rating: RatingSummary | null;
 };
 
-async function boardRows(
-  board: BoardKind,
-  month: Date,
-  now: Date,
-): Promise<BoardRow[]> {
+async function boardRows(board: BoardKind, month: Date, now: Date): Promise<BoardRow[]> {
   const { start, end } = monthRange(month);
   const projects = await completedProjects({
     status: InvestorProjectStatus.SOLD,
@@ -168,7 +164,10 @@ async function boardRows(
   const ids = [...counts.keys()];
   if (ids.length === 0) return [];
   const [active, ratings, penalised] = await Promise.all([
-    db.profile.findMany({ where: { id: { in: ids }, active: true }, select: { id: true } }),
+    db.profile.findMany({
+      where: { id: { in: ids }, active: true },
+      select: { id: true },
+    }),
     ratingSummaries(ids),
     penalisedProfiles(ids, now),
   ]);
@@ -228,7 +227,9 @@ export async function monthlyLeaderboard(
       }
     } else if (board === "SOLICITOR") {
       const firm = person.solicitorAppointments[0]?.firm;
-      label = firm ? `${person.name ?? "Solicitor"}, ${firm}` : (person.name ?? "Solicitor");
+      label = firm
+        ? `${person.name ?? "Solicitor"}, ${firm}`
+        : (person.name ?? "Solicitor");
     } else {
       label = person.name ?? "Agent";
     }
@@ -369,7 +370,12 @@ export async function reconcileBadges(now: Date = new Date()): Promise<BadgeRunR
     revoked += changed.count;
   }
   console.info(
-    JSON.stringify({ event: "badges.reconciled", awarded, revoked, profiles: facts.size }),
+    JSON.stringify({
+      event: "badges.reconciled",
+      awarded,
+      revoked,
+      profiles: facts.size,
+    }),
   );
   return { awarded, revoked, profiles: facts.size };
 }
@@ -389,10 +395,25 @@ const BOARD_LABEL: Record<string, string> = {
 };
 
 const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
-export function badgeLabel(badge: { kind: BadgeKind; level: number; board: string | null }) {
+export function badgeLabel(badge: {
+  kind: BadgeKind;
+  level: number;
+  board: string | null;
+}) {
   switch (badge.kind) {
     case BadgeKind.MILESTONE:
       return `${badge.level} completed ${badge.level === 1 ? "project" : "projects"}`;
@@ -480,7 +501,9 @@ export async function achievementsFor(
   const ranks: Achievements["ranks"] = [];
   if (board) {
     for (const offset of [0, 1]) {
-      const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
+      const month = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1),
+      );
       const ranked = rankBoard(await boardRows(board, month, now));
       ranks.push({
         board,
@@ -510,9 +533,10 @@ export async function isFeatured(profileId: string): Promise<boolean> {
     select: { id: true, role: true, active: true },
   });
   if (!profile?.active) return false;
-  const state = await subscriptionState({ profileId: profile.id, role: profile.role }).catch(
-    () => null,
-  );
+  const state = await subscriptionState({
+    profileId: profile.id,
+    role: profile.role,
+  }).catch(() => null);
   // A real, paid subscription: roles that need none are not featured.
   return state?.state === "active" || state?.state === "grace";
 }

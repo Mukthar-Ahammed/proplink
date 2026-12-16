@@ -91,7 +91,10 @@ export async function assessReview(reviewId: string): Promise<AssistOutcome> {
       data: {
         aiSummary: clip(assessment.summary, REVIEW_ASSESSMENT_LIMITS.summary) || "—",
         aiAbuse: assessment.abusive,
-        aiSuggestedRating: Math.min(5, Math.max(1, Math.round(assessment.suggestedRating))),
+        aiSuggestedRating: Math.min(
+          5,
+          Math.max(1, Math.round(assessment.suggestedRating)),
+        ),
         aiReason: clip(assessment.reason, REVIEW_ASSESSMENT_LIMITS.reason) || null,
         aiCheckedAt: new Date(),
       },

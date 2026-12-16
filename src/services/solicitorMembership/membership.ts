@@ -908,7 +908,10 @@ export async function solicitorPublicCard(
       insuranceRenewsOn: true,
     },
   });
-  if (application?.status !== SolicitorApplicationStatus.APPROVED || !application.firmName) {
+  if (
+    application?.status !== SolicitorApplicationStatus.APPROVED ||
+    !application.firmName
+  ) {
     return null;
   }
   const published = await publishedFeeSchedule(profileId);
@@ -919,7 +922,8 @@ export async function solicitorPublicCard(
     workTypes: application.workTypes,
     experienceYears: application.experienceYears,
     insuranceInDate:
-      !!application.insuranceRenewsOn && application.insuranceRenewsOn.getTime() >= Date.now(),
+      !!application.insuranceRenewsOn &&
+      application.insuranceRenewsOn.getTime() >= Date.now(),
     fees: published
       ? {
           version: published.version,

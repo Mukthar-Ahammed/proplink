@@ -54,7 +54,12 @@ export async function fileReviewAppeal(
   if (!reason.success) return bad(reason.error.issues[0]?.message ?? "Check the reason");
   const review = await db.review.findUnique({
     where: { id: reviewId },
-    select: { reviewerId: true, subjectId: true, status: true, appeal: { select: { id: true } } },
+    select: {
+      reviewerId: true,
+      subjectId: true,
+      status: true,
+      appeal: { select: { id: true } },
+    },
   });
   if (!review) return bad("Review not found", 404);
   if (review.appeal) return bad("This review has already been appealed", 409);

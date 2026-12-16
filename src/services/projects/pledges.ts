@@ -193,7 +193,8 @@ export async function createPledge(
   const isLead = project.leadInvestorId === investor.profileId;
   // ADR-103: under a competition Lead, Co-Investors join by offer, not pledge.
   if (!isLead) {
-    const { isCoInvestorProject } = await import("@/services/projects/coInvestorCompetition");
+    const { isCoInvestorProject } =
+      await import("@/services/projects/coInvestorCompetition");
     if (await isCoInvestorProject(projectId)) {
       return bad(
         "Co-Investors join this project by making an offer in the Co-Investor round",
@@ -281,9 +282,8 @@ export async function createPledge(
   if (isLead) {
     // ADR-103: the Lead's pledge opens the Co-Investor round (best effort;
     // the scheduled job opens it otherwise).
-    const { currentCoInvestorRound } = await import(
-      "@/services/projects/coInvestorCompetition"
-    );
+    const { currentCoInvestorRound } =
+      await import("@/services/projects/coInvestorCompetition");
     await currentCoInvestorRound(projectId).catch(() => undefined);
   }
   return {

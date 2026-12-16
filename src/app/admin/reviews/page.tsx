@@ -22,13 +22,17 @@ const CONTEXT: Record<string, string> = {
 };
 const note = "w-full rounded-lg border border-line bg-white px-2 py-1 text-sm text-body";
 
-type QueueReview = Awaited<ReturnType<typeof moderationQueue>>["reports"][number]["review"];
+type QueueReview = Awaited<
+  ReturnType<typeof moderationQueue>
+>["reports"][number]["review"];
 type PendingReview = Awaited<ReturnType<typeof moderationQueue>>["pending"][number];
 
 /** ADR-104: the assistant's advice; the Admin's decision confirms or overrides it. */
 function AiAdvice({ review }: { review: PendingReview }) {
   if (!review.aiCheckedAt) {
-    return <p className="mt-2 text-xs text-muted">AI check: not available for this review.</p>;
+    return (
+      <p className="mt-2 text-xs text-muted">AI check: not available for this review.</p>
+    );
   }
   return (
     <div
@@ -129,7 +133,10 @@ export default async function AdminReviewsPage() {
               {appeals.map((appeal) => {
                 const aboutMe = appeal.appellantId === appeal.review.subjectId;
                 return (
-                  <li key={appeal.id} className="rounded-lg border border-line p-4 text-sm">
+                  <li
+                    key={appeal.id}
+                    className="rounded-lg border border-line p-4 text-sm"
+                  >
                     <p className="text-muted">
                       {appeal.appellant.name ?? "A member"}{" "}
                       {aboutMe
@@ -148,11 +155,14 @@ export default async function AdminReviewsPage() {
                           : ""}
                       </span>
                     </p>
-                    <p className="mt-2 whitespace-pre-line text-body">{appeal.review.body}</p>
+                    <p className="mt-2 whitespace-pre-line text-body">
+                      {appeal.review.body}
+                    </p>
                     {appeal.review.aiSummary && (
                       <p className="mt-2 text-xs text-muted">
-                        AI check: {appeal.review.aiAbuse ? "possible abuse; " : ""}suggests{" "}
-                        {appeal.review.aiSuggestedRating} of 5. {appeal.review.aiSummary}
+                        AI check: {appeal.review.aiAbuse ? "possible abuse; " : ""}
+                        suggests {appeal.review.aiSuggestedRating} of 5.{" "}
+                        {appeal.review.aiSummary}
                       </p>
                     )}
                     <div className="mt-3 flex flex-wrap items-start gap-3">

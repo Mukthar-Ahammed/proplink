@@ -32,7 +32,10 @@ export async function AchievementsPanel({
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div>
           <dt className="text-muted">Completed projects</dt>
-          <dd className="text-xl font-semibold text-primary" data-testid="achievements-completed">
+          <dd
+            className="text-xl font-semibold text-primary"
+            data-testid="achievements-completed"
+          >
             {data.completed}
           </dd>
         </div>
@@ -59,7 +62,9 @@ export async function AchievementsPanel({
         {data.badges.length > 0 ? (
           <BadgeList badges={data.badges} />
         ) : (
-          <p className="text-sm text-muted">No badges yet. They come with completed work.</p>
+          <p className="text-sm text-muted">
+            No badges yet. They come with completed work.
+          </p>
         )}
         {data.featured && (
           <p className="mt-2 text-xs font-semibold text-accent">

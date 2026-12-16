@@ -191,7 +191,10 @@ export default async function AdminSolicitorApplicationPage({
             send={sendSupportReplyAction}
             hidden={{ applicationId: a.id }}
             emptyText="The applicant has not written."
-            messages={support.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() }))}
+            messages={support.map((m) => ({
+              ...m,
+              createdAt: m.createdAt.toISOString(),
+            }))}
           />
         </CardBody>
       </Card>

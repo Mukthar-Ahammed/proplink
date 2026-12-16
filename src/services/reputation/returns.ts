@@ -39,7 +39,9 @@ export async function coInvestorReturns(profileId: string): Promise<ReturnRow[]>
       pledges: {
         some: {
           investorId: profileId,
-          status: { in: [PledgeState.PLEDGED, PledgeState.BINDING, PledgeState.RELEASED] },
+          status: {
+            in: [PledgeState.PLEDGED, PledgeState.BINDING, PledgeState.RELEASED],
+          },
         },
       },
     },
@@ -54,7 +56,9 @@ export async function coInvestorReturns(profileId: string): Promise<ReturnRow[]>
       pledges: {
         where: {
           investorId: profileId,
-          status: { in: [PledgeState.PLEDGED, PledgeState.BINDING, PledgeState.RELEASED] },
+          status: {
+            in: [PledgeState.PLEDGED, PledgeState.BINDING, PledgeState.RELEASED],
+          },
         },
         select: { amountGBP: true },
       },
@@ -78,7 +82,9 @@ export async function coInvestorReturns(profileId: string): Promise<ReturnRow[]>
     const actualProfitGBP = settled
       ? project.ledger.reduce((sum, row) => {
           // Loss shares are stored negative; capital returned is not profit.
-          return row.entryType === LedgerEntryType.CAPITAL_RETURN ? sum : sum + row.amountGBP;
+          return row.entryType === LedgerEntryType.CAPITAL_RETURN
+            ? sum
+            : sum + row.amountGBP;
         }, BigInt(0))
       : null;
     const soldOn =
@@ -92,7 +98,10 @@ export async function coInvestorReturns(profileId: string): Promise<ReturnRow[]>
       forecastMonths: showForecast ? project.expectedMonths : null,
       actualProfitGBP,
       actualMonths: soldOn
-        ? Math.max(1, Math.round((soldOn.getTime() - project.publishedAt.getTime()) / MONTH_MS))
+        ? Math.max(
+            1,
+            Math.round((soldOn.getTime() - project.publishedAt.getTime()) / MONTH_MS),
+          )
         : null,
     };
   });

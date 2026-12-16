@@ -270,7 +270,8 @@ export default async function AdminCasePage({
                   <p className="text-sm text-body" data-testid="case-resolution">
                     {item.outcome && (
                       <span className="font-semibold" data-testid="case-outcome">
-                        Complaint {item.outcome === "UPHELD" ? "upheld" : "not upheld"}.{" "}
+                        Complaint {item.outcome === "UPHELD" ? "upheld" : "not upheld"}
+                        .{" "}
                       </span>
                     )}
                     {item.resolution}{" "}
@@ -300,7 +301,12 @@ export default async function AdminCasePage({
                             while
                           </label>
                           <label className="flex items-center gap-2">
-                            <input type="radio" name="outcome" value="NOT_UPHELD" required />
+                            <input
+                              type="radio"
+                              name="outcome"
+                              value="NOT_UPHELD"
+                              required
+                            />
                             Not upheld
                           </label>
                         </fieldset>

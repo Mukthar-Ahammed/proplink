@@ -186,7 +186,8 @@ export async function getInvestorProject(investor: Actor, projectId: string) {
   // ADR-097 (Brief §4 step 6): at the Lead stage only eligible Leads see the
   // project, and never the Landlord or the exact address.
   const leadStage = await isLeadStage(project.id);
-  if (leadStage && !(await leadCompetitionEligibility(investor.profileId)).ok) return null;
+  if (leadStage && !(await leadCompetitionEligibility(investor.profileId)).ok)
+    return null;
   const me = await db.profile.findUnique({
     where: { id: investor.profileId },
     select: { kycStatus: true },

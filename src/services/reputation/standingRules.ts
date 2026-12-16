@@ -44,7 +44,10 @@ export function badgeKey(badge: { kind: string; level: number; board: string | n
  *   already left off the board).
  * An upheld complaint also withholds Fast Finisher; milestones are facts.
  */
-export function planBadges(facts: BadgeFacts, settings: PlatformSettings): PlannedBadge[] {
+export function planBadges(
+  facts: BadgeFacts,
+  settings: PlatformSettings,
+): PlannedBadge[] {
   const out: PlannedBadge[] = [];
   for (const level of settings.badges.milestones) {
     if (facts.completed >= level) out.push({ kind: "MILESTONE", level, board: null });

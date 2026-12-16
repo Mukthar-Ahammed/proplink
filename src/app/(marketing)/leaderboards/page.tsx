@@ -12,11 +12,24 @@ const BOARDS: { kind: BoardKind; label: string }[] = [
   { kind: "LEAD_INVESTOR", label: "Lead Investors" },
 ];
 const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
 ];
 
-function recentMonths(now: Date, count: number): { key: string; date: Date; label: string }[] {
+function recentMonths(
+  now: Date,
+  count: number,
+): { key: string; date: Date; label: string }[] {
   return Array.from({ length: count }, (_, offset) => {
     const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
     const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -86,13 +99,22 @@ export default async function LeaderboardsPage({
         {rows.length === 0 ? (
           <p className="mt-4 text-sm text-muted">No completed projects this month yet.</p>
         ) : (
-          <ol className="mt-4 divide-y divide-line rounded-2xl border border-line bg-white" data-testid="leaderboard">
+          <ol
+            className="mt-4 divide-y divide-line rounded-2xl border border-line bg-white"
+            data-testid="leaderboard"
+          >
             {rows.map((row) => (
-              <li key={row.profileId} className="flex items-center gap-4 px-4 py-3 text-sm">
+              <li
+                key={row.profileId}
+                className="flex items-center gap-4 px-4 py-3 text-sm"
+              >
                 <span className="w-8 text-lg font-bold text-primary">{row.rank}</span>
                 <span className="flex-1 text-body">
                   {row.publicId && board.kind !== "LEAD_INVESTOR" ? (
-                    <Link href={`/u/${row.publicId}`} className="font-semibold text-primary">
+                    <Link
+                      href={`/u/${row.publicId}`}
+                      className="font-semibold text-primary"
+                    >
                       {row.label}
                     </Link>
                   ) : (
