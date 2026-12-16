@@ -70,7 +70,12 @@ export default async function AdminAgentMigrationPage() {
           {queue.length === 0 ? (
             <p className="text-sm text-muted">No existing agents need migrating.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Existing agents"
+              tabIndex={0}
+              className="overflow-x-auto rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
               <table className="w-full text-left text-sm">
                 <thead className="text-xs tracking-wide text-muted uppercase">
                   <tr>

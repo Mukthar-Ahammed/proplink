@@ -16,7 +16,12 @@ export async function ReturnsPanel({ profileId }: { profileId: string }) {
       description="Forecasts are estimates, not promises. Actual figures come from the Solicitor's settlement."
       testId="returns"
     >
-      <div className="overflow-x-auto">
+      <div
+        role="region"
+        aria-label="Expected and actual returns"
+        tabIndex={0}
+        className="overflow-x-auto rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
         <table className="w-full text-left text-sm">
           <thead className="text-xs text-muted">
             <tr>

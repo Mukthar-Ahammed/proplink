@@ -160,7 +160,7 @@ export function PropertyReportView({ report }: { report: PropertyReportViewData 
                 key={photo.url}
                 className={index === 0 ? "col-span-2 row-span-2" : undefined}
               >
-                <figure className="overflow-hidden rounded-2xl border border-line bg-surface">
+                <figure className="overflow-hidden rounded-2xl border border-line bg-white">
                   {/* eslint-disable-next-line @next/next/no-img-element -- signed private URL */}
                   <img
                     src={photo.url}
@@ -320,7 +320,7 @@ export function PropertyReportView({ report }: { report: PropertyReportViewData 
           <ul className="space-y-5">
             {report.illustrations.map((pair, index) => (
               <li key={pair.afterUrl} className="grid gap-3 sm:grid-cols-2">
-                <figure className="overflow-hidden rounded-2xl border border-line bg-surface">
+                <figure className="overflow-hidden rounded-2xl border border-line bg-white">
                   {/* eslint-disable-next-line @next/next/no-img-element -- signed private URL */}
                   <img
                     src={pair.beforeUrl}
@@ -331,7 +331,7 @@ export function PropertyReportView({ report }: { report: PropertyReportViewData 
                     Before: the agent&apos;s photo
                   </figcaption>
                 </figure>
-                <figure className="overflow-hidden rounded-2xl border border-warning/40 bg-surface">
+                <figure className="overflow-hidden rounded-2xl border border-warning/40 bg-white">
                   {/* eslint-disable-next-line @next/next/no-img-element -- signed private URL */}
                   <img
                     src={pair.afterUrl}

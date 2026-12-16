@@ -27,6 +27,12 @@ step) and `phase-1-roles-access` (Phase 1 in progress, ADR-020).
   daily AI budget; mock provider only until a picture provider is chosen
   (OD-67). Migration `20261221000000_report_illustrations` applied to
   development.
+- **2026-12-16 (night):** phone-width sweep at 375px
+  (`tests/e2e/phone-sweep.spec.ts`) fixed the top bar overflowing on
+  Landlord and investor pages, tab bars widening detail pages by up to
+  344px, unlinked form labels and keyboard-unreachable scrolling tables;
+  the Landlord's before/after panel checked in a browser. All 19 v3.0
+  migrations rolled back and re-applied on Docker with an identical schema.
 - **Not built:** a live picture provider (OD-67); live call provider;
   live web-push sender; lawyer's wording for templates and terms.
 

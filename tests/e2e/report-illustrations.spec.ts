@@ -3,6 +3,7 @@ import { deflateSync } from "node:zlib";
 
 import { expect, test } from "@playwright/test";
 
+import { createAccount, PASSWORD, retireAccount, type Account } from "./helpers/accounts";
 import { closeDb, hasDb, q } from "./helpers/db";
 import { login } from "./helpers/login";
 import { checkPages } from "./helpers/pageChecks";
@@ -13,15 +14,19 @@ import { runId } from "./helpers/runId";
  * database, with the mock AI service: the seeded Agent, holding a mandate,
  * uploads a photo to their property report and makes an illustrative
  * "after" picture. The picture shows beside its photo with the
- * "Illustrative" label, and the page passes the accessibility checks. The
- * Landlord and mandate are set up directly; the database suite covers
- * submitting and what the Landlord and investors see.
+ * "Illustrative" label, and the page passes the accessibility checks. A
+ * version is then recorded directly (filling in the whole report form is
+ * covered elsewhere) and the Landlord sees the pair on their listing, on a
+ * desktop and at phone width. The database suite covers submitReport itself
+ * and the investors' view. Report versions are append-only, so each run
+ * leaves one version behind in the development database.
  */
 test.skip(!hasDb, "requires the development database");
+test.describe.configure({ mode: "serial" });
 test.use({ bypassCSP: true });
 
 const RUN = runId("illus").replace(/[^a-z0-9-]/gi, "");
-const LANDLORD_ID = randomUUID();
+let landlord: Account;
 const LISTING_ID = randomUUID();
 const PROPOSAL_ID = randomUUID();
 const MANDATE_ID = randomUUID();
@@ -75,20 +80,13 @@ test.beforeAll(async () => {
      WHERE u.email = 'agent@proplink.test'`,
   );
   if (!admin || !agent) throw new Error("Seeded profiles not found");
-  await q("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [
-    LANDLORD_ID,
-    `${RUN}-landlord@proplink.test`,
-  ]);
-  await q(
-    `UPDATE public.profiles SET role = 'LANDLORD', name = $2, "kycStatus" = 'APPROVED' WHERE id = $1`,
-    [LANDLORD_ID, `Landlord ${RUN}`],
-  );
+  landlord = await createAccount("LANDLORD", RUN);
   await q(
     `INSERT INTO public.landlord_listings
        (id, "ownerId", "createdBy", status, title, "addressLine1", city, postcode,
         "submittedAt", "reviewedAt", "reviewedBy", "updatedAt")
      VALUES ($1, $2, $2, 'APPROVED', $3, '4 Quiet Row', 'Leeds', 'LS6 2AB', now(), now(), $4, now())`,
-    [LISTING_ID, LANDLORD_ID, `Illustration listing ${RUN}`, admin.id],
+    [LISTING_ID, landlord.profileId, `Illustration listing ${RUN}`, admin.id],
   );
   await q(
     `INSERT INTO public.agent_proposals
@@ -120,6 +118,7 @@ test.afterAll(async () => {
        (SELECT id FROM public.agent_property_reports WHERE "listingId" = $1)`,
     [LISTING_ID],
   );
+  if (landlord) await retireAccount(landlord);
   await closeDb();
 });
 
@@ -152,4 +151,69 @@ test("the Agent makes an illustrative after picture of a report photo", async ({
   await expect(editor).toContainText("new kitchen, oak floor");
 
   expect(await checkPages(page, [`/agent/reports/${LISTING_ID}`])).toEqual([]);
+});
+
+test("the Landlord sees the pair on the submitted report, desktop and phone", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  // A minimal submitted version, built the way submitReport builds one,
+  // from the files and pictures on the Agent's working copy.
+  const [report] = await q<{ id: string }>(
+    `SELECT id FROM public.agent_property_reports WHERE "listingId" = $1`,
+    [LISTING_ID],
+  );
+  expect(report, "the Agent's working copy").toBeTruthy();
+  await q(
+    `WITH files AS (
+       SELECT coalesce(jsonb_agg(jsonb_build_object('fileId', "fileId", 'kind', kind,
+         'label', label, 'isCover', "isCover") ORDER BY "sortOrder", "createdAt"), '[]'::jsonb) AS v
+       FROM public.agent_report_files WHERE "reportId" = $1
+     ), pictures AS (
+       SELECT coalesce(jsonb_agg(jsonb_build_object('beforeFileId', "beforeFileId",
+         'afterFileId', "afterFileId", 'brief', brief) ORDER BY "createdAt"), '[]'::jsonb) AS v
+       FROM public.agent_report_illustrations WHERE "reportId" = $1
+     ), bumped AS (
+       UPDATE public.agent_property_reports SET version = version + 1, "submittedAt" = now()
+       WHERE id = $1 RETURNING version
+     )
+     INSERT INTO public.agent_property_report_versions ("reportId", version, snapshot)
+     SELECT $1, bumped.version, jsonb_build_object(
+       'title', 'Two-bed terrace with a tired kitchen',
+       'description', 'Sound structure; the kitchen and floors need replacing.',
+       'descriptionSource', null,
+       'facts', jsonb_build_object('bedrooms', 2, 'bathrooms', 1, 'receptions', 1,
+         'floorAreaSqm', null, 'plotAreaSqm', null, 'tenure', null, 'leaseYears', null,
+         'epcRating', null, 'councilTaxBand', null, 'yearBuilt', null, 'parking', null,
+         'garden', null),
+       'conditions', '[]'::jsonb,
+       'works', jsonb_build_object('lowGBP', null, 'highGBP', null, 'notes', null),
+       'valuation', jsonb_build_object('nowGBP', null, 'afterWorksGBP', null),
+       'files', files.v, 'illustrations', pictures.v, 'visitedAt', null)
+     FROM bumped, files, pictures`,
+    [report.id],
+  );
+
+  const route = `/landlord/listings/${LISTING_ID}?tab=reports`;
+  await login(page, landlord.email, PASSWORD);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+    await page.goto(route);
+    const panel = page.getByTestId("report-illustrations");
+    await expect(panel).toBeVisible({ timeout: 60_000 });
+    await expect(panel).toContainText("Illustrative only");
+    await expect(panel).toContainText("new kitchen, oak floor");
+    const after = panel.getByAltText(/^After 1: illustrative AI picture/);
+    await expect
+      .poll(() => after.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(640);
+    await expect
+      .poll(() =>
+        panel
+          .getByAltText(/^Before 1:/)
+          .evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBe(64);
+    expect(await checkPages(page, [route]), `${width}px`).toEqual([]);
+  }
 });

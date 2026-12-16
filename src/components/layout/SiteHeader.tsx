@@ -54,7 +54,7 @@ export async function SiteHeader() {
       {/* Takes no layout space on any page, so while scrolling only the pill is
         visible over the content. */}
       <header className="sticky top-0 z-40 -mb-[68px] px-3 pt-3 sm:-mb-[80px] sm:px-6 sm:pt-4">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 rounded-full border border-white/80 bg-white/90 pr-2 pl-5 shadow-lg shadow-primary/[0.06] backdrop-blur-md sm:h-16 sm:pl-7 group-data-[overlay=true]/chrome:border-white/60 group-data-[overlay=true]/chrome:bg-white/55 group-data-[overlay=true]/chrome:shadow-accent/[0.08] group-data-[overlay=true]/chrome:backdrop-blur-xl">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 rounded-full border border-white/80 bg-white/90 pr-2 pl-4 shadow-lg shadow-primary/[0.06] backdrop-blur-md sm:h-16 sm:gap-4 sm:pl-7 group-data-[overlay=true]/chrome:border-white/60 group-data-[overlay=true]/chrome:bg-white/55 group-data-[overlay=true]/chrome:shadow-accent/[0.08] group-data-[overlay=true]/chrome:backdrop-blur-xl">
           <Link
             href="/"
             aria-label="PropLink UK — home"
@@ -73,13 +73,13 @@ export async function SiteHeader() {
             </nav>
           )}
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3">
             {user ? (
               <>
                 {/* The one signed-in link: the portal this role owns (ADR-016). */}
                 <Link
                   href={PORTAL_HOME[user.role]}
-                  className="rounded-full bg-pale px-3 py-2 text-sm font-semibold whitespace-nowrap text-accent transition-colors hover:bg-accent hover:text-white sm:px-4"
+                  className="rounded-full bg-pale px-2.5 py-2 text-sm font-semibold whitespace-nowrap text-accent transition-colors hover:bg-accent hover:text-white sm:px-4"
                 >
                   {PORTAL_LABEL[user.role]}
                 </Link>
@@ -114,7 +114,7 @@ export async function SiteHeader() {
                 <form action={logoutAction}>
                   <SubmitButton
                     type="submit"
-                    className="rounded-full bg-primary px-3 py-2 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-accent sm:px-4"
+                    className="rounded-full bg-primary px-2.5 py-2 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-accent sm:px-4"
                   >
                     Sign out
                   </SubmitButton>

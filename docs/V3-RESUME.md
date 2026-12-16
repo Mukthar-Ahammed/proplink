@@ -14,8 +14,9 @@ the decisions are in `docs/adr/ADR-091-*.md` to `ADR-094-*.md`. The brief itself
 2. ~~Apply the two new migrations to development.~~ Done 2026-12-14; all 79
    migrations are applied there. Still not applied to staging or production.
 3. ~~Check the new screens in a browser.~~ Done 2026-12-14 at desktop
-   width against development (see the session log). Phone width and saving
-   the Admin settings form are still unchecked.
+   width against development (see the session log). Phone width checked
+   2026-12-16 (night), see the session log; saving the Admin settings form
+   is still unchecked.
 4. ~~Review and commit.~~ Done 2026-12-16: commit `04c73e5` on
    `design-refresh` holds all of it (ADR-083 to ADR-109). Pushed to `origin`
    2026-12-16, without the brief PDF (see the last session entry).
@@ -76,7 +77,8 @@ and the Admin settings page.
 
 Not checked:
 
-- The new signed-in screens at phone width.
+- ~~The new signed-in screens at phone width.~~ Swept at 375px on
+  2026-12-16 (night): `phone-sweep.spec.ts` plus the existing phone specs.
 - Saving the Admin settings form (the page was only viewed).
 - The real-database tests since the 2026-12-14 fixes.
 - The migrations are applied to development (2026-12-14), **not** to
@@ -623,3 +625,42 @@ time. Every spec and browser project has now run at least once.
 - Not checked in a browser: the Landlord's and investors' "Before and
   after" panel (covered by the database test); phone width.
 - **V3-2 has no build task left.**
+
+## Session 2026-12-16 (night): phone-width sweep and launch checks
+
+- New browser test `tests/e2e/phone-sweep.spec.ts`: at 375px, the signed-in
+  pages no other spec opened on a phone (Agent, Landlord, investor, buyer,
+  and the Admin pages `admin-a5` does not cover). It found, and this
+  session fixed:
+  - **Every Landlord and investor page was 8–12px wider than a 375px
+    screen**: the top bar's portal link and Sign out did not fit.
+    `SiteHeader` now uses slightly smaller gaps and padding below the
+    `sm` width (unchanged from `sm` up).
+  - **Detail pages with a tab marked "needs your attention" were up to
+    344px too wide on a phone**: the hidden screen-reader text escaped the
+    scrolling tab bar. `DetailTabs` is now `relative` (as `DataTable`).
+  - **Labels not tied to their field** (axe `select-name`): the shared
+    `Input` and `Select` now give the field an id when the caller passes
+    none, so every label names its control; the two filters on
+    `/admin/resales` are linked too.
+  - **Tables that scroll sideways but a keyboard could not reach** (axe
+    `scrollable-region-focusable`): five tables (Admin agent invites,
+    company checks, migration, an agent's marketplace records, and the
+    returns panel) are now focusable named regions, as `DataTable`.
+- `report-illustrations.spec.ts` now also records a submitted version and
+  opens the **Landlord's** "Before and after" panel at desktop and 375px.
+  It found that the "Illustrative" badge failed colour contrast on the grey
+  card; the picture cards are now white. Investors' view: still only the
+  database test.
+- Not pages: `/investor/flip` is a 404 by design (ADR-094);
+  `/investor/syndicates` redirects to `/investor`; `/buy/messages` goes
+  to `/messages`.
+- Rollback rehearsal on Docker: `scripts/rehearse-rollbacks.mjs --from
+20261207000000` — **all 19 v3.0 migrations** (to
+  `20261221000000_report_illustrations`) rolled back and re-applied, schema
+  identical (3,522 items).
+- Checks: typecheck and lint clean; unit tests 2,114 pass. Browser, against
+  development: `phone-sweep` 5/5, `report-illustrations` 2/2, `admin-a5`
+  4/4 (four widths), `smoke` and `v3-pipeline` on the phone project 9/9.
+- The deploy steps are already in `docs/runbooks/DEPLOY-AND-ROLLBACK.md`
+  (staging first, migrations before code, owner approval for production).
